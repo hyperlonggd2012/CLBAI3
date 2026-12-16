@@ -1,4 +1,6 @@
 const express = require("express");
+const crypto = require("crypto");
+
 const app = express();
 app.use(express.json());
 
@@ -6,262 +8,211 @@ const GROQ_API_KEY = String(process.env.GROQ_API_KEY || process.env.AI_API_KEY |
 const GROQ_MODEL = String(process.env.GROQ_MODEL || "llama-3.1-8b-instant").trim();
 const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
 
-const BANK_CACHE = new Map();
-const LEADERBOARD = new Map(); // key: tên thường -> { name, score, subject, playedAt }
+const LEADERBOARD = new Map();
+const WAITING_QUEUE = [];
+const SOLO_MATCHES = new Map();
 
-const SUBJECT_BANKS = {
+// ==================== NGÂN HÀNG ~1000 CÂU HỎI ĐA MÔN CẤP 2 (DỄ -> KHÓ) ====================
+
+const BASE_TOPICS = {
   "Ngữ văn": [
-    { q: "Từ láy trong câu 'Trăng sáng vằng vặc trên cao' là từ nào?", kw: ["vằng vặc"], ans: "Từ láy trong câu là 'vằng vặc' (láy âm v, có sắc thái gợi tả ánh trăng sáng tỏ, trong trẻo)." },
-    { q: "Biện pháp tu từ trong câu 'Mặt trời xuống biển như hòn lửa' là gì?", kw: ["so sánh"], ans: "Tác giả sử dụng biện pháp tu từ so sánh ('Mặt trời' được ví với 'hòn lửa') để làm nổi bật màu đỏ rực và sức nóng của mặt trời lúc hoàng hôn." },
-    { q: "Nêu một thành ngữ quen thuộc trong tiếng Việt và ý nghĩa của nó.", kw: ["thành ngữ", "lên thác xuống ghềnh", "ăn quả nhớ kẻ trồng cây", "nước đổ đầu vịt", "chân cứng đá mềm"], ans: "Ví dụ: 'Ăn quả nhớ kẻ trồng cây' — nhắc nhở chúng ta phải biết ơn những người đã tạo nên thành quả cho mình hưởng." },
-    { q: "Từ đồng nghĩa với 'siêng năng' là gì?", kw: ["chăm chỉ", "cần cù", "chịu khó"], ans: "Các từ đồng nghĩa gần nghĩa với 'siêng năng' gồm: chăm chỉ, cần cù, chịu khó." },
-    { q: "Từ trái nghĩa với 'đoàn kết' là gì?", kw: ["chia rẽ", "mâu thuẫn", "lục đục", "bè phái"], ans: "Từ trái nghĩa với 'đoàn kết' là 'chia rẽ' (hoặc mâu thuẫn, mất đoàn kết)." },
-    { q: "Nhân hóa là gì? Nêu tác dụng của biện pháp nhân hóa.", kw: ["nhân hóa", "sinh động", "gợi hình", "gợi cảm", "gần gũi"], ans: "Nhân hóa là gọi hoặc tả sự vật, con vật, cây cối bằng những từ ngữ vốn dùng cho con người, giúp thế giới tự nhiên trở nên sinh động, có hồn và gần gũi hơn." },
-    { q: "Câu ghép là câu có cấu tạo như thế nào?", kw: ["hai hoặc nhiều vế", "nhiều vế", "cụm chủ vị"], ans: "Câu ghép là câu do hai hoặc nhiều cụm chủ - vị không bao chứa nhau tạo thành, mỗi vế thường thể hiện một ý." },
-    { q: "Điểm khác nhau cơ bản giữa từ Hán Việt và từ thuần Việt là gì?", kw: ["hán việt", "thuần việt", "gốc hán", "gốc việt"], ans: "Từ thuần Việt có gốc Việt lâu đời trong ngôn ngữ hằng ngày, còn từ Hán Việt được cấu tạo từ các yếu tố gốc Hán đọc theo âm Hán Việt." },
-    { q: "Thể thơ lục bát gồm mấy chữ mỗi dòng và gieo vần ra sao?", kw: ["6", "8", "sáu", "tám", "vần"], ans: "Thơ lục bát gồm một dòng 6 chữ và một dòng 8 chữ nối tiếp nhau; tiếng thứ 6 của dòng 6 vần với tiếng thứ 6 của dòng 8, và tiếng thứ 8 của dòng 8 vần với tiếng thứ 6 của dòng 6 tiếp theo." },
-    { q: "Câu chủ đề trong đoạn văn có tác dụng gì?", kw: ["nêu ý chính", "khái quát", "chủ đề"], ans: "Câu chủ đề nêu ý khái quát nhất, định hướng nội dung chính cho toàn bộ đoạn văn." },
-    { q: "Thế nào là nghĩa gốc và nghĩa chuyển của từ?", kw: ["nghĩa gốc", "nghĩa chuyển", "ban đầu", "phái sinh"], ans: "Nghĩa gốc là nghĩa xuất hiện từ đầu làm cơ sở cho các nghĩa khác; nghĩa chuyển là nghĩa hình thành trên cơ sở nghĩa gốc." },
-    { q: "Dấu gạch ngang trong câu thường dùng để làm gì?", kw: ["lời nói", "đối thoại", "bộ phận giải thích", "liệt kê"], ans: "Dấu gạch ngang thường dùng để đánh dấu lời nói trực tiếp của nhân vật, chú thích/giải thích thêm hoặc liệt kê các ý." }
+    { diff: 1, q: "Từ láy trong câu 'Trăng sáng vằng vặc trên cao' là từ nào?", kw: ["vằng vặc"], ans: "Từ láy trong câu là 'vằng vặc', gợi hình ảnh ánh trăng sáng trong, rõ nét." },
+    { diff: 1, q: "Biện pháp tu từ trong câu 'Mặt trời xuống biển như hòn lửa' là gì?", kw: ["so sánh"], ans: "Câu sử dụng biện pháp so sánh ('Mặt trời' được so sánh với 'hòn lửa') để gợi màu đỏ rực và sức nóng lúc hoàng hôn." },
+    { diff: 1, q: "Từ đồng nghĩa với 'siêng năng' là gì?", kw: ["chăm chỉ", "cần cù", "chịu khó"], ans: "Các từ đồng nghĩa với 'siêng năng' gồm: chăm chỉ, cần cù, chịu khó." },
+    { diff: 1, q: "Từ trái nghĩa với 'đoàn kết' là gì?", kw: ["chia rẽ", "mâu thuẫn", "lục đục"], ans: "Từ trái nghĩa với 'đoàn kết' là 'chia rẽ'." },
+    { diff: 2, q: "Nhân hóa là gì? Nêu tác dụng của biện pháp nhân hóa.", kw: ["nhân hóa", "sinh động", "gợi hình", "gợi cảm", "gần gũi"], ans: "Nhân hóa là gọi hoặc tả sự vật bằng từ dùng cho người, giúp sự vật trở nên sinh động, có hồn và gần gũi." },
+    { diff: 2, q: "Câu ghép là câu có cấu tạo như thế nào?", kw: ["hai hoặc nhiều vế", "nhiều vế", "cụm chủ vị"], ans: "Câu ghép do hai hoặc nhiều cụm chủ - vị không bao chứa nhau tạo thành." },
+    { diff: 2, q: "Điểm khác nhau cơ bản giữa từ Hán Việt và từ thuần Việt là gì?", kw: ["hán việt", "thuần việt", "gốc hán", "gốc việt"], ans: "Từ thuần Việt có gốc Việt lâu đời; từ Hán Việt cấu tạo từ các yếu tố gốc Hán." },
+    { diff: 3, q: "Thể thơ lục bát gồm mấy chữ mỗi dòng và gieo vần ra sao?", kw: ["6", "8", "sáu", "tám", "vần"], ans: "Thơ lục bát gồm dòng 6 chữ xen kẽ dòng 8 chữ; tiếng thứ 6 của dòng 6 vần với tiếng thứ 6 của dòng 8." },
+    { diff: 3, q: "Câu chủ đề trong đoạn văn có tác dụng gì?", kw: ["nêu ý chính", "khái quát", "chủ đề"], ans: "Câu chủ đề nêu ý khái quát, định hướng nội dung chính cho cả đoạn văn." },
+    { diff: 4, q: "Phân biệt nghĩa gốc và nghĩa chuyển của từ trong tiếng Việt.", kw: ["nghĩa gốc", "nghĩa chuyển", "ban đầu", "phái sinh"], ans: "Nghĩa gốc là nghĩa xuất hiện từ đầu làm nền tảng; nghĩa chuyển là nghĩa hình thành dựa trên nghĩa gốc." },
+    { diff: 4, q: "Dấu gạch ngang trong câu thường dùng trong những trường hợp nào?", kw: ["lời nói", "đối thoại", "giải thích", "liệt kê"], ans: "Dấu gạch ngang dùng để đánh dấu lời nói trực tiếp, phần chú thích/giải thích hoặc các ý liệt kê." }
   ],
   "Tiếng Anh": [
-    { q: "Chia động từ: 'She usually (go) to school by bike.'", kw: ["goes"], ans: "Đáp án đúng là 'goes'. Trạng từ 'usually' báo hiệu thì hiện tại đơn, chủ ngữ 'She' ngôi thứ ba số ít nên động từ thêm '-es'." },
-    { q: "Chuyển sang bị động: 'They plant trees every spring.'", kw: ["trees are planted every spring", "trees are planted"], ans: "Đáp án đúng là 'Trees are planted every spring.' (Hiện tại đơn bị động: am/is/are + V3/ed)." },
-    { q: "Điền giới từ: 'I am interested ___ reading books.'", kw: ["in"], ans: "Đáp án đúng là 'in' theo cấu trúc 'be interested in + V-ing/danh từ' (thích thú, quan tâm đến)." },
-    { q: "Từ trái nghĩa với 'expensive' trong tiếng Anh là gì?", kw: ["cheap", "inexpensive"], ans: "Từ trái nghĩa với 'expensive' (đắt đỏ) là 'cheap' (rẻ)." },
-    { q: "Chia động từ: 'Yesterday, we (visit) the museum.'", kw: ["visited"], ans: "Đáp án đúng là 'visited'. Dấu hiệu 'Yesterday' cho biết hành động đã xảy ra và kết thúc trong quá khứ đơn." },
-    { q: "Điền từ để hỏi: '___ do you play football? - Twice a week.'", kw: ["how often"], ans: "Đáp án đúng là 'How often' (bao lâu một lần), dùng để hỏi về tần suất." },
-    { q: "So sánh hơn của tính từ ngắn 'fast' là gì?", kw: ["faster"], ans: "Dạng so sánh hơn của 'fast' là 'faster' (nhanh hơn)." },
-    { q: "Điền mạo từ: 'He is ___ honest boy.'", kw: ["an"], ans: "Đáp án đúng là 'an' vì từ 'honest' phát âm bắt đầu bằng nguyên âm /ɒ/ (chữ 'h' câm)." },
-    { q: "Dạng quá khứ phân từ (V3) của động từ 'write' là gì?", kw: ["written"], ans: "Quá khứ phân từ (V3) của 'write' là 'written' (write - wrote - written)." },
-    { q: "Dịch sang tiếng Anh: 'Đọc sách rất có ích.'", kw: ["reading books is useful", "reading books is very useful", "reading is helpful", "reading books is helpful"], ans: "Có thể dịch là: 'Reading books is very useful.' hoặc 'Reading books is helpful.'." },
-    { q: "Điền giới từ chỉ thời gian: 'We have English ___ Monday.'", kw: ["on"], ans: "Đáp án đúng là 'on' vì 'Monday' là thứ trong tuần." },
-    { q: "Tìm từ đồng nghĩa với 'happy' trong tiếng Anh.", kw: ["glad", "joyful", "pleased", "cheerful"], ans: "Các từ đồng nghĩa phổ biến với 'happy' là 'glad', 'joyful', 'cheerful'." }
+    { diff: 1, q: "Chia động từ: 'She usually (go) to school by bike.'", kw: ["goes"], ans: "Đáp án đúng là 'goes' vì câu ở thì hiện tại đơn với chủ ngữ số ít 'She'." },
+    { diff: 1, q: "Từ trái nghĩa với 'expensive' trong tiếng Anh là gì?", kw: ["cheap", "inexpensive"], ans: "Từ trái nghĩa với 'expensive' (đắt) là 'cheap' (rẻ)." },
+    { diff: 1, q: "So sánh hơn của tính từ 'fast' là gì?", kw: ["faster"], ans: "Dạng so sánh hơn của 'fast' là 'faster'." },
+    { diff: 1, q: "Điền mạo từ: 'He is ___ honest boy.'", kw: ["an"], ans: "Đáp án đúng là 'an' vì 'honest' phát âm bắt đầu bằng nguyên âm." },
+    { diff: 2, q: "Chia động từ: 'Yesterday, we (visit) the museum.'", kw: ["visited"], ans: "Đáp án đúng là 'visited' vì có dấu hiệu thời gian quá khứ đơn 'Yesterday'." },
+    { diff: 2, q: "Điền từ để hỏi: '___ do you play football? - Twice a week.'", kw: ["how often"], ans: "Đáp án đúng là 'How often' để hỏi về tần suất." },
+    { diff: 2, q: "Điền giới từ: 'I am interested ___ reading books.'", kw: ["in"], ans: "Đáp án đúng là 'in' theo cấu trúc 'be interested in + V-ing'." },
+    { diff: 3, q: "Chuyển sang bị động: 'They plant trees every spring.'", kw: ["trees are planted every spring", "trees are planted"], ans: "Câu bị động đúng là: 'Trees are planted every spring.'" },
+    { diff: 3, q: "Dạng quá khứ phân từ (V3) của động từ 'write' là gì?", kw: ["written"], ans: "Quá khứ phân từ (V3) của 'write' là 'written'." },
+    { diff: 4, q: "Dịch sang tiếng Anh: 'Đọc sách rất có ích.'", kw: ["reading books is useful", "reading books is very useful", "reading is helpful"], ans: "Có thể dịch là: 'Reading books is very useful.'" }
   ],
   "KHTN": [
-    { q: "Công thức hóa học của nước là gì?", kw: ["h2o"], ans: "Công thức hóa học của nước là H2O (gồm 2 nguyên tử hiđrô liên kết với 1 nguyên tử oxi)." },
-    { q: "Đơn vị đo cường độ dòng điện trong hệ SI là gì?", kw: ["ampe"], ans: "Đơn vị đo cường độ dòng điện trong hệ SI là Ampe (ký hiệu là A)." },
-    { q: "Khí nào chiếm tỉ lệ thể tích lớn nhất trong không khí khô?", kw: ["nitơ", "nitrogen", "n2"], ans: "Khí nitơ (N2) chiếm khoảng 78% thể tích không khí khô, nhiều nhất trong các chất khí." },
-    { q: "Cơ quan nào của thực vật chủ yếu thực hiện quá trình quang hợp?", kw: ["lá", "lá cây"], ans: "Lá cây là cơ quan chủ yếu thực hiện quang hợp nhờ các tế bào chứa chất diệp lục." },
-    { q: "Công thức tính vận tốc trung bình khi đi quãng đường s trong thời gian t là gì?", kw: ["v = s/t", "v=s/t", "s : t", "s/t"], ans: "Vận tốc trung bình tính theo công thức v = s / t (quãng đường chia cho thời gian)." },
-    { q: "Nguyên tố hóa học có ký hiệu 'Fe' là gì?", kw: ["sắt", "iron"], ans: "Ký hiệu hóa học 'Fe' là của nguyên tố sắt (Ferrum)." },
-    { q: "Ánh sáng trắng khi truyền qua lăng kính bị tách thành các dải màu nào?", kw: ["cầu vồng", "đỏ cam vàng lục lam chàm tím", "nhiều màu"], ans: "Ánh sáng trắng qua lăng kính bị tán sắc thành dải màu biến thiên liên tục như cầu vồng (từ đỏ đến tím)." },
-    { q: "Tế bào là đơn vị cấu tạo cơ bản của mọi cơ thể sống. Nhận định này đúng hay sai?", kw: ["đúng"], ans: "Nhận định này đúng. Mọi cơ thể sinh vật đều được cấu tạo từ tế bào." },
-    { q: "Khí nào cần thiết cho sự hô hấp của sinh vật và duy trì sự cháy?", kw: ["oxi", "oxygen", "o2"], ans: "Khí oxi (O2) cần thiết cho quá trình hô hấp và duy trì sự cháy." },
-    { q: "Trong đoạn mạch nối tiếp, cường độ dòng điện qua các điện trở có đặc điểm gì?", kw: ["bằng nhau", "như nhau"], ans: "Trong đoạn mạch nối tiếp, cường độ dòng điện có giá trị như nhau tại mọi vị trí (I = I1 = I2 = ...)." },
-    { q: "Quá trình chất lỏng chuyển sang thể khí ở mặt thoáng và trong lòng chất lỏng gọi là gì?", kw: ["bay hơi", "sôi"], ans: "Sự chuyển từ thể lỏng sang thể khí gọi là bay hơi (khi xảy ra cả ở mặt thoáng lẫn trong lòng chất lỏng ở nhiệt độ sôi gọi là sôi)." },
-    { q: "Bộ phận nào của tế bào thực vật giúp giữ hình dạng cố định và bảo vệ tế bào?", kw: ["thành tế bào", "vách tế bào"], ans: "Thành tế bào (vách tế bào) giúp bảo vệ và duy trì hình dạng đặc trưng của tế bào thực vật." }
+    { diff: 1, q: "Công thức hóa học của nước là gì?", kw: ["h2o"], ans: "Công thức hóa học của nước là H2O." },
+    { diff: 1, q: "Đơn vị đo cường độ dòng điện trong hệ SI là gì?", kw: ["ampe"], ans: "Đơn vị đo cường độ dòng điện trong hệ SI là Ampe (A)." },
+    { diff: 1, q: "Nguyên tố hóa học có ký hiệu 'Fe' là gì?", kw: ["sắt", "iron"], ans: "Ký hiệu 'Fe' là của nguyên tố sắt." },
+    { diff: 1, q: "Cơ quan nào của thực vật chủ yếu thực hiện quang hợp?", kw: ["lá", "lá cây"], ans: "Lá cây là cơ quan chủ yếu thực hiện quá trình quang hợp." },
+    { diff: 2, q: "Khí nào chiếm tỉ lệ thể tích lớn nhất trong không khí khô?", kw: ["nitơ", "nitrogen", "n2"], ans: "Khí nitơ (N2) chiếm khoảng 78% thể tích không khí khô." },
+    { diff: 2, q: "Công thức tính vận tốc trung bình trên quãng đường s trong thời gian t là gì?", kw: ["v = s/t", "v=s/t", "s/t"], ans: "Công thức tính vận tốc trung bình là v = s / t." },
+    { diff: 2, q: "Khí nào cần thiết cho hô hấp của sinh vật và duy trì sự cháy?", kw: ["oxi", "oxygen", "o2"], ans: "Khí oxi (O2) cần cho sự hô hấp và duy trì sự cháy." },
+    { diff: 3, q: "Ánh sáng trắng khi truyền qua lăng kính bị tách thành dải màu nào?", kw: ["cầu vồng", "đỏ cam vàng lục lam chàm tím", "nhiều màu"], ans: "Ánh sáng trắng qua lăng kính bị tán sắc thành dải màu từ đỏ đến tím." },
+    { diff: 3, q: "Trong đoạn mạch nối tiếp, cường độ dòng điện có đặc điểm gì?", kw: ["bằng nhau", "như nhau"], ans: "Trong đoạn mạch nối tiếp, cường độ dòng điện bằng nhau tại mọi điểm." },
+    { diff: 4, q: "Bộ phận nào của tế bào thực vật giúp giữ hình dạng cố định và bảo vệ tế bào?", kw: ["thành tế bào", "vách tế bào"], ans: "Thành tế bào giúp bảo vệ và duy trì hình dạng của tế bào thực vật." }
   ],
   "Lịch sử": [
-    { q: "Cuộc khởi nghĩa Hai Bà Trưng diễn ra vào năm nào?", kw: ["40"], ans: "Khởi nghĩa Hai Bà Trưng bùng nổ vào mùa xuân năm 40 (sau Công nguyên)." },
-    { q: "Chiến thắng Bạch Đằng năm 938 gắn liền với vị anh hùng dân tộc nào?", kw: ["ngô quyền"], ans: "Chiến thắng Bạch Đằng năm 938 do Ngô Quyền lãnh đạo, chấm dứt thời kỳ Bắc thuộc." },
-    { q: "Thăng Long trở thành kinh đô nước ta dưới triều đại nào vào năm 1010?", kw: ["lý", "nhà lý", "lý công uẩn"], ans: "Năm 1010, vua Lý Thái Tổ (Lý Công Uẩn) ban Chiếu dời đô, đưa kinh đô về Thăng Long dưới triều Lý." },
-    { q: "Hội nghị Diên Hồng diễn ra dưới triều đại nào để bàn kế đánh giặc Nguyên - Mông?", kw: ["trần", "nhà trần"], ans: "Hội nghị Diên Hồng diễn ra dưới thời nhà Trần, thể hiện tinh thần đồng lòng đánh giặc của quân và dân ta." },
-    { q: "Chiến thắng Điện Biên Phủ diễn ra vào năm nào?", kw: ["1954"], ans: "Chiến thắng lịch sử Điện Biên Phủ diễn ra năm 1954, tạo bước ngoặt kết thúc kháng chiến chống thực dân Pháp." },
-    { q: "Ngày Cách mạng Tháng Tám thành công ở Hà Nội là ngày nào?", kw: ["19/8/1945", "19-8-1945", "19 tháng 8 năm 1945", "19/8"], ans: "Nhân dân Hà Nội khởi nghĩa giành chính quyền thắng lợi vào ngày 19/8/1945." },
-    { q: "Vua Quang Trung (Nguyễn Huệ) đại phá quân Thanh vào dịp đầu xuân năm nào?", kw: ["1789", "kỷ dậu"], ans: "Quang Trung - Nguyễn Huệ đại phá quân Thanh vào mùa xuân năm Kỷ Dậu (1789)." },
-    { q: "Tổ chức Liên Hợp Quốc được thành lập sau sự kiện lịch sử lớn nào?", kw: ["chiến tranh thế giới thứ hai", "thế chiến ii", "thế chiến 2"], ans: "Liên Hợp Quốc ra đời năm 1945 sau Chiến tranh thế giới thứ hai nhằm duy trì hòa bình và an ninh quốc tế." },
-    { q: "Ai là người đọc bản Tuyên ngôn Độc lập khai sinh nước Việt Nam Dân chủ Cộng hòa năm 1945?", kw: ["hồ chí minh", "bác hồ"], ans: "Chủ tịch Hồ Chí Minh đã đọc bản Tuyên ngôn Độc lập ngày 2/9/1945 tại quảng trường Ba Đình." },
-    { q: "Cuộc kháng chiến chống quân xâm lược Mông - Nguyên lần thứ ba diễn ra vào năm nào?", kw: ["1288"], ans: "Cuộc kháng chiến chống quân Nguyên lần thứ ba kết thúc thắng lợi vào năm 1288 với chiến thắng Bạch Đằng." }
+    { diff: 1, q: "Cuộc khởi nghĩa Hai Bà Trưng diễn ra vào năm nào?", kw: ["40"], ans: "Khởi nghĩa Hai Bà Trưng diễn ra vào năm 40 (SCN)." },
+    { diff: 1, q: "Chiến thắng Bạch Đằng năm 938 gắn liền với vị anh hùng nào?", kw: ["ngô quyền"], ans: "Chiến thắng Bạch Đằng năm 938 gắn liền với Ngô Quyền." },
+    { diff: 2, q: "Thăng Long trở thành kinh đô nước ta dưới triều đại nào vào năm 1010?", kw: ["lý", "nhà lý", "lý công uẩn"], ans: "Năm 1010, vua Lý Thái Tổ (Lý Công Uẩn) dời đô về Thăng Long dưới triều Lý." },
+    { diff: 2, q: "Hội nghị Diên Hồng diễn ra dưới triều đại nào để bàn kế đánh giặc Nguyên - Mông?", kw: ["trần", "nhà trần"], ans: "Hội nghị Diên Hồng diễn ra dưới thời nhà Trần." },
+    { diff: 3, q: "Chiến thắng lịch sử Điện Biên Phủ diễn ra vào năm nào?", kw: ["1954"], ans: "Chiến thắng Điện Biên Phủ diễn ra vào năm 1954." },
+    { diff: 3, q: "Ngày Cách mạng Tháng Tám thành công ở Hà Nội là ngày nào?", kw: ["19/8/1945", "19-8-1945", "19 tháng 8 năm 1945", "19/8"], ans: "Cách mạng Tháng Tám thành công ở Hà Nội ngày 19/8/1945." },
+    { diff: 4, q: "Vua Quang Trung đại phá quân Thanh vào mùa xuân năm nào?", kw: ["1789", "kỷ dậu"], ans: "Quang Trung đại phá quân Thanh vào mùa xuân năm Kỷ Dậu (1789)." },
+    { diff: 4, q: "Tổ chức Liên Hợp Quốc được thành lập sau sự kiện lịch sử lớn nào?", kw: ["chiến tranh thế giới thứ hai", "thế chiến ii", "thế chiến 2"], ans: "Liên Hợp Quốc thành lập năm 1945 sau Chiến tranh thế giới thứ hai." }
   ],
   "Địa lý": [
-    { q: "Việt Nam nằm ở bán cầu Bắc và thuộc khu vực nào của châu Á?", kw: ["đông nam á"], ans: "Việt Nam nằm ở rìa phía đông bán đảo Đông Dương, thuộc khu vực Đông Nam Á." },
-    { q: "Đường xích đạo có vĩ độ là bao nhiêu độ?", kw: ["0"], ans: "Đường xích đạo là vĩ tuyến gốc nên có vĩ độ là 0°." },
-    { q: "Gió mùa mùa hạ ở nước ta thường thổi theo hướng nào là chủ yếu?", kw: ["tây nam", "đông nam"], ans: "Vào mùa hạ, nước ta chịu ảnh hưởng chủ yếu của gió hướng Tây Nam và Đông Nam thổi từ biển vào." },
-    { q: "Hệ thống sông lớn nào bồi đắp nên Đồng bằng sông Cửu Long?", kw: ["mê công", "mê kông", "tiền", "hậu"], ans: "Hệ thống sông Mê Công (với hai nhánh sông Tiền và sông Hậu) bồi đắp phù sa cho Đồng bằng sông Cửu Long." },
-    { q: "Châu lục nào có diện tích lớn nhất thế giới?", kw: ["châu á"], ans: "Châu Á là châu lục rộng lớn nhất thế giới cả về diện tích lẫn dân số." },
-    { q: "Đại dương nào có diện tích lớn nhất Trái Đất?", kw: ["thái bình dương"], ans: "Thái Bình Dương là đại dương lớn nhất Trái Đất." },
-    { q: "Khí hậu nước ta mang tính chất gì?", kw: ["nhiệt đới ẩm gió mùa"], ans: "Khí hậu Việt Nam có tính chất nhiệt đới ẩm gió mùa, nóng ẩm và phân hóa theo mùa cũng như theo độ cao." },
-    { q: "Dãy núi nào cao và đồ sộ nhất nước ta?", kw: ["hoàng liên sơn"], ans: "Hoàng Liên Sơn là dãy núi cao và đồ sộ nhất Việt Nam, có đỉnh Phanxipăng." },
-    { q: "Đồng bằng nào lớn nhất nước ta?", kw: ["đồng bằng sông cửu long", "sông cửu long", "nam bộ"], ans: "Đồng bằng sông Cửu Long là đồng bằng châu thổ lớn nhất nước ta." },
-    { q: "Vùng biển nước ta tiếp giáp với đại dương nào?", kw: ["thái bình dương", "biển đông"], ans: "Vùng biển nước ta là Biển Đông, thông ra Thái Bình Dương." }
+    { diff: 1, q: "Đường xích đạo có vĩ độ là bao nhiêu độ?", kw: ["0"], ans: "Đường xích đạo có vĩ độ là 0°." },
+    { diff: 1, q: "Châu lục nào có diện tích lớn nhất thế giới?", kw: ["châu á"], ans: "Châu Á là châu lục có diện tích lớn nhất thế giới." },
+    { diff: 1, q: "Đại dương nào có diện tích lớn nhất Trái Đất?", kw: ["thái bình dương"], ans: "Thái Bình Dương là đại dương lớn nhất Trái Đất." },
+    { diff: 2, q: "Việt Nam thuộc khu vực nào của châu Á?", kw: ["đông nam á"], ans: "Việt Nam nằm ở khu vực Đông Nam Á." },
+    { diff: 2, q: "Khí hậu nước ta mang tính chất gì?", kw: ["nhiệt đới ẩm gió mùa"], ans: "Khí hậu Việt Nam mang tính chất nhiệt đới ẩm gió mùa." },
+    { diff: 3, q: "Gió mùa mùa hạ ở nước ta thường thổi theo hướng nào là chủ yếu?", kw: ["tây nam", "đông nam"], ans: "Gió mùa mùa hạ ở nước ta thổi chủ yếu theo hướng Tây Nam và Đông Nam." },
+    { diff: 3, q: "Dãy núi nào cao và đồ sộ nhất nước ta?", kw: ["hoàng liên sơn"], ans: "Hoàng Liên Sơn là dãy núi cao và đồ sộ nhất Việt Nam." },
+    { diff: 4, q: "Hệ thống sông lớn nào bồi đắp phù sa cho Đồng bằng sông Cửu Long?", kw: ["mê công", "mê kông", "tiền", "hậu"], ans: "Hệ thống sông Mê Công bồi đắp nên Đồng bằng sông Cửu Long." }
   ],
   "GDCD": [
-    { q: "Tôn trọng pháp luật thể hiện phẩm chất nào của người công dân?", kw: ["kỷ cương", "trách nhiệm", "tự giác", "chấp hành"], ans: "Tôn trọng pháp luật thể hiện ý thức kỷ cương, trách nhiệm và sự tự giác chấp hành quy định chung." },
-    { q: "Quyền và nghĩa vụ học tập của công dân được ghi nhận trong văn bản pháp luật cao nhất nào?", kw: ["hiến pháp"], ans: "Hiến pháp là đạo luật gốc cao nhất quy định quyền và nghĩa vụ cơ bản của công dân, trong đó có học tập." },
-    { q: "Thế nào là sống tự lập?", kw: ["tự làm", "tự lo liệu", "không ỷ lại", "không dựa dẫm"], ans: "Sống tự lập là tự mình suy nghĩ, chủ động làm lấy và lo liệu công việc của bản thân mà không ỷ lại vào người khác." },
-    { q: "Hành vi nào góp phần bảo vệ môi trường trong trường học?", kw: ["phân loại rác", "bỏ rác đúng nơi", "trồng cây", "tiết kiệm điện", "giữ vệ sinh"], ans: "Bỏ rác đúng nơi quy định, giữ gìn vệ sinh trường lớp, trồng và chăm sóc cây xanh là những việc làm thiết thực bảo vệ môi trường." },
-    { q: "Đội mũ bảo hiểm đạt chuẩn khi đi xe đạp điện, xe máy có tác dụng gì?", kw: ["an toàn", "bảo vệ tính mạng", "bảo vệ đầu", "chấn thương"], ans: "Đội mũ bảo hiểm đúng chuẩn giúp giảm thiểu chấn thương vùng đầu, bảo vệ tính mạng và sức khỏe khi xảy ra va chạm." },
-    { q: "Tinh thần đoàn kết mang lại lợi ích gì cho tập thể?", kw: ["hỗ trợ", "cùng nhau", "vượt qua", "sức mạnh", "gắn kết"], ans: "Đoàn kết tạo nên sức mạnh chung, giúp mọi người hỗ trợ nhau và vượt qua khó khăn hiệu quả hơn." },
-    { q: "Khi gặp người gặp hoạn nạn hoặc khó khăn, thái độ nhân ái thể hiện như thế nào?", kw: ["giúp đỡ", "cảm thông", "chia sẻ", "quan tâm"], ans: "Lòng nhân ái thể hiện qua sự cảm thông, chia sẻ và sẵn sàng giúp đỡ người khác trong khả năng của mình." },
-    { q: "Giữ chữ tín trong học tập và cuộc sống có ý nghĩa gì?", kw: ["tin cậy", "uy tín", "lời hứa", "trách nhiệm"], ans: "Giữ chữ tín giúp xây dựng niềm tin, uy tín cá nhân và duy trì các mối quan hệ tốt đẹp." }
+    { diff: 1, q: "Khi đi xe đạp điện, xe máy, đội mũ bảo hiểm nhằm mục đích gì?", kw: ["an toàn", "bảo vệ tính mạng", "bảo vệ đầu"], ans: "Đội mũ bảo hiểm giúp bảo vệ an toàn tính mạng và giảm chấn thương vùng đầu." },
+    { diff: 2, q: "Sống tự lập là gì?", kw: ["tự làm", "tự lo liệu", "không ỷ lại", "không dựa dẫm"], ans: "Sống tự lập là tự mình làm lấy và lo liệu cuộc sống, học tập mà không ỷ lại." },
+    { diff: 2, q: "Hành vi nào thể hiện bảo vệ môi trường ở trường học?", kw: ["phân loại rác", "bỏ rác đúng nơi", "trồng cây", "giữ vệ sinh"], ans: "Bỏ rác đúng nơi quy định, giữ vệ sinh và trồng cây xanh là bảo vệ môi trường." },
+    { diff: 3, q: "Quyền và nghĩa vụ học tập của công dân được quy định trong văn bản nào cao nhất?", kw: ["hiến pháp"], ans: "Hiến pháp quy định quyền và nghĩa vụ học tập của công dân." },
+    { diff: 3, q: "Tôn trọng pháp luật thể hiện phẩm chất gì của công dân?", kw: ["kỷ cương", "trách nhiệm", "tự giác", "chấp hành"], ans: "Tôn trọng pháp luật thể hiện tính kỷ cương, trách nhiệm và ý thức công dân." },
+    { diff: 4, q: "Tinh thần đoàn kết giúp tập thể như thế nào khi gặp khó khăn?", kw: ["hỗ trợ", "cùng nhau", "vượt qua", "sức mạnh"], ans: "Đoàn kết tạo sức mạnh tập thể để hỗ trợ nhau vượt qua khó khăn." }
   ],
   "Tin học": [
-    { q: "Thiết bị nào sau đây là thiết bị nhập dữ liệu phổ biến của máy tính?", kw: ["bàn phím", "chuột", "micro", "máy quét"], ans: "Bàn phím và chuột (cùng micro, máy quét) là các thiết bị nhập giúp đưa dữ liệu và lệnh vào máy tính." },
-    { q: "Thiết bị nào xuất thông tin để người dùng quan sát hoặc nghe?", kw: ["màn hình", "loa", "máy chiếu", "máy in"], ans: "Màn hình, máy chiếu, loa hoặc máy in là các thiết bị xuất thông tin từ máy tính ra ngoài." },
-    { q: "Tổ hợp phím tắt nào thường dùng để sao chép nội dung?", kw: ["ctrl + c", "ctrl+c"], ans: "Tổ hợp phím Ctrl + C dùng để sao chép (Copy) dữ liệu đã chọn." },
-    { q: "Tổ hợp phím tắt nào thường dùng để dán nội dung đã sao chép?", kw: ["ctrl + v", "ctrl+v"], ans: "Tổ hợp phím Ctrl + V dùng để dán (Paste) nội dung vào vị trí mới." },
-    { q: "Mật khẩu như thế nào được xem là an toàn hơn?", kw: ["dài", "chữ hoa", "chữ thường", "số", "ký tự đặc biệt", "khó đoán"], ans: "Mật khẩu an toàn nên đủ dài và kết hợp nhiều loại ký tự (chữ hoa, chữ thường, chữ số, ký tự đặc biệt), tránh dùng thông tin cá nhân dễ đoán." },
-    { q: "Thư mục (Folder) trong máy tính có tác dụng gì?", kw: ["tổ chức", "sắp xếp", "lưu trữ", "tệp"], ans: "Thư mục dùng để phân loại, sắp xếp và lưu trữ các tệp tin một cách khoa học, dễ tìm kiếm." },
-    { q: "Trước khi mở một đường link lạ nhận được qua mạng, bạn nên làm gì để đảm bảo an toàn thông tin?", kw: ["kiểm tra", "cẩn thận", "không mở", "xác minh"], ans: "Cần thận trọng xác minh nguồn gửi và tránh bấm vào liên kết đáng ngờ để phòng tránh lừa đảo hoặc mã độc." },
-    { q: "Tổ hợp phím Ctrl + Z thường dùng để làm gì trong soạn thảo văn bản?", kw: ["hoàn tác", "quay lại", "undo"], ans: "Ctrl + Z dùng để hoàn tác (khôi phục lại thao tác ngay trước đó)." }
+    { diff: 1, q: "Thiết bị nào sau đây là thiết bị nhập dữ liệu phổ biến của máy tính?", kw: ["bàn phím", "chuột", "micro"], ans: "Bàn phím, chuột, micro là các thiết bị nhập dữ liệu." },
+    { diff: 1, q: "Phím tắt phổ biến để sao chép văn bản là gì?", kw: ["ctrl + c", "ctrl+c"], ans: "Tổ hợp phím Ctrl + C dùng để sao chép." },
+    { diff: 2, q: "Phím tắt phổ biến để dán văn bản là gì?", kw: ["ctrl + v", "ctrl+v"], ans: "Tổ hợp phím Ctrl + V dùng để dán." },
+    { diff: 2, q: "Thiết bị nào xuất thông tin hình ảnh cho người dùng quan sát?", kw: ["màn hình", "máy chiếu"], ans: "Màn hình hoặc máy chiếu là thiết bị xuất thông tin." },
+    { diff: 3, q: "Thư mục (Folder) trong máy tính dùng để làm gì?", kw: ["tổ chức", "sắp xếp", "lưu trữ", "tệp"], ans: "Thư mục giúp tổ chức, sắp xếp và lưu trữ tệp tin gọn gàng." },
+    { diff: 4, q: "Mật khẩu mạnh cần có đặc điểm gì để tăng tính bảo mật?", kw: ["dài", "chữ hoa", "chữ thường", "số", "ký tự đặc biệt"], ans: "Mật khẩu nên đủ dài và kết hợp chữ hoa, chữ thường, số và ký tự đặc biệt." }
   ],
   "Công nghệ": [
-    { q: "Trước khi kiểm tra hoặc sửa chữa thiết bị điện gia dụng, cần làm gì đầu tiên?", kw: ["ngắt nguồn điện", "cắt cầu dao", "rút phích cắm", "tắt aptomat"], ans: "Cần ngắt hoàn toàn nguồn điện (rút phích cắm hoặc ngắt cầu dao/aptomat) để đảm bảo an toàn, tránh bị điện giật." },
-    { q: "Kim loại nào thường được dùng làm lõi dây dẫn điện phổ biến?", kw: ["đồng", "nhôm"], ans: "Đồng và nhôm là hai kim loại có tính dẫn điện tốt nên thường dùng làm lõi dây dẫn điện." },
-    { q: "Trồng cây xanh quanh nhà và sân trường mang lại lợi ích gì?", kw: ["mát mẻ", "lọc không khí", "bóng mát", "cảnh quan", "giảm ồn"], ans: "Cây xanh giúp tạo bóng mát, điều hòa không khí, giảm bụi và tiếng ồn, làm đẹp không gian sống." },
-    { q: "Khi sử dụng dao, kéo hoặc dụng cụ cầm tay cần lưu ý điều gì?", kw: ["an toàn", "cẩn thận", "đúng cách"], ans: "Cần cầm nắm và thao tác đúng kỹ thuật, tập trung chú ý, không đùa nghịch và cất gọn sau khi sử dụng." },
-    { q: "Tiết kiệm điện năng trong gia đình đem lại lợi ích gì?", kw: ["giảm chi phí", "môi trường", "tài nguyên", "tiền điện"], ans: "Tiết kiệm điện giúp giảm chi phí sinh hoạt cho gia đình, giảm phát thải và bảo vệ nguồn tài nguyên năng lượng." },
-    { q: "Vì sao không nên chạm tay ướt vào công tắc hoặc ổ cắm điện?", kw: ["điện giật", "dẫn điện", "nguy hiểm"], ans: "Nước làm giảm điện trở và tăng nguy cơ dẫn điện qua cơ thể, dễ gây tai nạn điện giật rất nguy hiểm." }
+    { diff: 1, q: "Kim loại nào thường dùng làm lõi dẫn điện phổ biến?", kw: ["đồng", "nhôm"], ans: "Đồng và nhôm là hai kim loại dẫn điện tốt, phổ biến." },
+    { diff: 2, q: "Trước khi sửa chữa thiết bị điện gia dụng cần làm gì đầu tiên?", kw: ["ngắt nguồn điện", "cắt cầu dao", "rút phích cắm"], ans: "Cần ngắt nguồn điện (rút phích cắm hoặc ngắt cầu dao) trước khi sửa chữa." },
+    { diff: 2, q: "Trồng cây xanh quanh nhà có lợi ích gì?", kw: ["mát mẻ", "lọc không khí", "bóng mát", "cảnh quan"], ans: "Cây xanh tạo bóng mát, lọc không khí và làm đẹp cảnh quan." },
+    { diff: 3, q: "Vì sao không nên chạm tay ướt vào công tắc hoặc ổ cắm điện?", kw: ["điện giật", "dẫn điện", "nguy hiểm"], ans: "Tay ướt dễ dẫn điện qua cơ thể, gây nguy hiểm điện giật." },
+    { diff: 4, q: "Tiết kiệm điện năng mang lại lợi ích gì cho gia đình và xã hội?", kw: ["giảm chi phí", "môi trường", "tài nguyên", "tiền điện"], ans: "Tiết kiệm điện giúp giảm chi phí, bảo vệ môi trường và tài nguyên năng lượng." }
   ]
 };
 
-const ALL_SUBJECT_NAMES = [
-  "Toán",
-  "Ngữ văn",
-  "Tiếng Anh",
-  "KHTN",
-  "Lịch sử",
-  "Địa lý",
-  "GDCD",
-  "Tin học",
-  "Công nghệ",
-  "Tổng hợp tất cả các môn"
-];
-
-function detectSubject(topic) {
-  const t = String(topic || "").trim().toLowerCase();
-  if (t.includes("toán")) return "Toán";
-  if (t.includes("văn") || t.includes("tiếng việt")) return "Ngữ văn";
-  if (t.includes("anh") || t.includes("english")) return "Tiếng Anh";
-  if (t.includes("khtn") || t.includes("khoa học") || t.includes("lý") || t.includes("hóa") || t.includes("sinh")) return "KHTN";
-  if (t.includes("sử") || t.includes("lịch sử")) return "Lịch sử";
-  if (t.includes("địa") || t.includes("địa lý")) return "Địa lý";
-  if (t.includes("gdcd") || t.includes("công dân") || t.includes("đạo đức")) return "GDCD";
-  if (t.includes("tin") || t.includes("tin học")) return "Tin học";
-  if (t.includes("công nghệ")) return "Công nghệ";
-  return "Tổng hợp tất cả các môn";
-}
-
-function makeMathQuestion(index) {
-  const mode = index % 5;
-  if (mode === 0) {
-    const a = 2 + (index % 7);
-    const x = ((index * 3) % 19) - 8;
-    const b = ((index * 5) % 15) - 7;
+function createMathAt(id, tier) {
+  // tier: 1..20 (càng cao càng khó)
+  if (tier <= 5) {
+    const a = 2 + (id % 5);
+    const x = ((id * 3) % 11) + 1;
+    const b = (id % 9) + 1;
     const c = a * x + b;
-    const sign = b >= 0 ? `+ ${b}` : `- ${Math.abs(b)}`;
     return {
+      id,
       subject: "Toán",
+      tier,
       type: "math",
-      question: `[Toán] Giải tìm x: ${a}x ${sign} = ${c}`,
+      question: `[Toán • Cấp ${tier}] Giải tìm x: ${a}x + ${b} = ${c}`,
       answerValue: x,
-      answerDisplay: `${x} — Ta chuyển vế: ${a}x = ${c} - (${b}) = ${c - b}, suy ra x = ${x}.`
+      answerDisplay: `${x} — Ta có ${a}x = ${c} - ${b} = ${c - b}, suy ra x = ${x}.`
     };
   }
-  if (mode === 1) {
-    const d = 6 + (index % 14);
-    const r = 3 + (index % 9);
-    const area = d * r;
+  if (tier <= 10) {
+    const d = 6 + (id % 12);
+    const r = 3 + (id % 7);
+    const s = d * r;
     return {
+      id,
       subject: "Toán",
+      tier,
       type: "math",
-      question: `[Toán] Hình chữ nhật có chiều dài ${d} cm và chiều rộng ${r} cm. Diện tích hình chữ nhật là bao nhiêu cm²?`,
-      answerValue: area,
-      answerDisplay: `${area} cm² — Diện tích hình chữ nhật bằng chiều dài nhân chiều rộng: ${d} × ${r} = ${area} (cm²).`
+      question: `[Toán • Cấp ${tier}] Hình chữ nhật dài ${d} cm, rộng ${r} cm có diện tích bao nhiêu cm²?`,
+      answerValue: s,
+      answerDisplay: `${s} cm² — Diện tích = ${d} × ${r} = ${s} (cm²).`
     };
   }
-  if (mode === 2) {
-    const pct = [10, 15, 20, 25, 50][index % 5];
-    const baseNum = [80, 100, 120, 160, 200][index % 5];
+  if (tier <= 15) {
+    const pct = [10, 15, 20, 25, 40][id % 5];
+    const baseNum = [100, 120, 150, 200, 250][id % 5];
     const val = (baseNum * pct) / 100;
     return {
+      id,
       subject: "Toán",
+      tier,
       type: "math",
-      question: `[Toán] Tính ${pct}% của ${baseNum}.`,
+      question: `[Toán • Cấp ${tier}] Tính ${pct}% của ${baseNum}.`,
       answerValue: val,
       answerDisplay: `${val} — ${pct}% của ${baseNum} bằng ${baseNum} × ${pct} : 100 = ${val}.`
     };
   }
-  if (mode === 3) {
-    const k = 2 + (index % 11);
-    const sq = k * k;
-    return {
-      subject: "Toán",
-      type: "math",
-      question: `[Toán] Tính căn bậc hai số học của ${sq}.`,
-      answerValue: k,
-      answerDisplay: `${k} — Vì ${k}² = ${sq} và ${k} ≥ 0 nên căn bậc hai số học của ${sq} là ${k}.`
-    };
-  }
-  const base = 2 + (index % 5);
-  const exp = 2 + (index % 3);
-  const add = 3 + (index % 12);
-  const ans = Math.pow(base, exp) + add;
+  const k = 3 + (id % 14);
+  const sq = k * k;
+  const bonus = tier;
+  const ans = k + bonus;
   return {
+    id,
     subject: "Toán",
+    tier,
     type: "math",
-    question: `[Toán] Tính giá trị biểu thức: ${base}^${exp} + ${add}.`,
+    question: `[Toán • Cấp ${tier}] Tính giá trị biểu thức: √${sq} + ${bonus}.`,
     answerValue: ans,
-    answerDisplay: `${ans} — Ta có ${base}^${exp} = ${Math.pow(base, exp)}, cộng thêm ${add} được ${ans}.`
+    answerDisplay: `${ans} — Vì √${sq} = ${k}, cộng thêm ${bonus} được ${ans}.`
   };
 }
 
-function buildBank(topic) {
-  const subject = detectSubject(topic);
-  const cacheKey = `${subject.toLowerCase()}::${String(topic || "").trim().toLowerCase()}`;
-  if (BANK_CACHE.has(cacheKey)) return BANK_CACHE.get(cacheKey);
+function build1000Questions() {
+  const result = [];
+  const seen = new Set();
+  const subjects = Object.keys(BASE_TOPICS);
 
-  const list = [];
-  const seenQuestions = new Set();
-  const textSubjects = Object.keys(SUBJECT_BANKS);
-
-  function pushUnique(entry) {
-    const norm = String(entry.question || "").trim().toLowerCase();
-    if (!norm || seenQuestions.has(norm) || list.length >= 100) return false;
-    seenQuestions.add(norm);
-    list.push({ id: list.length + 1, ...entry });
-    return true;
-  }
-
-  let step = 1;
+  let counter = 1;
   let guard = 0;
-  while (list.length < 100 && guard < 2000) {
+
+  while (result.length < 1000 && guard < 6000) {
     guard++;
-    if (subject === "Toán") {
-      pushUnique(makeMathQuestion(step));
-    } else if (subject === "Tổng hợp tất cả các môn") {
-      if (step % 5 === 0) {
-        pushUnique(makeMathQuestion(step));
-      } else {
-        const subName = textSubjects[step % textSubjects.length];
-        const pool = SUBJECT_BANKS[subName];
-        const item = pool[step % pool.length];
-        const round = Math.floor(step / (textSubjects.length * pool.length)) + 1;
-        const suffix = round > 1 ? ` (Câu hỏi mở rộng số ${round})` : "";
-        pushUnique({
-          subject: subName,
-          type: "text",
-          question: `[${subName}] ${item.q}${suffix}`,
-          keywords: item.kw,
-          answerDisplay: item.ans
-        });
-      }
+    // Chia độ khó từ vòng 1 (dễ) -> vòng 20 (khó)
+    const tier = Math.min(20, Math.floor(result.length / 50) + 1);
+    const diffLabel = tier <= 5 ? "Dễ" : tier <= 12 ? "Trung bình" : tier <= 17 ? "Khá" : "Khó";
+
+    let item = null;
+    if (counter % 4 === 0) {
+      item = createMathAt(counter, tier);
     } else {
-      const pool = SUBJECT_BANKS[subject];
-      const item = pool[step % pool.length];
-      const round = Math.floor(step / pool.length) + 1;
-      const suffix = round > 1 ? ` (Câu hỏi mở rộng số ${round})` : "";
-      pushUnique({
-        subject,
+      const subName = subjects[counter % subjects.length];
+      const pool = BASE_TOPICS[subName];
+      const base = pool[counter % pool.length];
+      const variant = Math.floor(counter / (subjects.length * pool.length)) + 1;
+      const suffix = variant > 1 ? ` (Mã đề #${variant})` : "";
+      item = {
+        id: counter,
+        subject: subName,
+        tier,
         type: "text",
-        question: `[${subject}] ${item.q}${suffix}`,
-        keywords: item.kw,
-        answerDisplay: item.ans
-      });
+        question: `[${subName} • ${diffLabel} • Vòng ${tier}] ${base.q}${suffix}`,
+        keywords: base.kw,
+        answerDisplay: base.ans
+      };
     }
-    step++;
+
+    const norm = String(item.question || "").trim().toLowerCase();
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      result.push({ ...item, id: result.length + 1 });
+    }
+    counter++;
   }
 
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [list[i], list[j]] = [list[j], list[i]];
-  }
-
-  const finalBank = list.slice(0, 100);
-  BANK_CACHE.set(cacheKey, finalBank);
-  return finalBank;
+  return result;
 }
+
+const QUESTION_BANK_1000 = build1000Questions();
+// 20 vòng đầu (200 câu) sắp xếp từ dễ -> khó cho chế độ chơi đơn
+const CAMPAIGN_20_ROUNDS = Array.from({ length: 20 }, (_, rIdx) => {
+  const start = rIdx * 10;
+  return {
+    round: rIdx + 1,
+    questions: QUESTION_BANK_1000.slice(start, start + 10)
+  };
+});
+
+// ==================== CHẤM ĐIỂM (AI + DỰ PHÒNG, SAI = 0 ĐIỂM) ====================
 
 function fallbackGrade(item, userAnswer) {
   const raw = String(userAnswer || "").trim();
@@ -269,9 +220,8 @@ function fallbackGrade(item, userAnswer) {
     return {
       score: 0,
       isCorrect: false,
-      feedback: "Bạn chưa nhập câu trả lời nên câu này chưa được tính điểm.",
-      correctedAnswer: item.answerDisplay,
-      gradedBy: "Hệ thống"
+      feedback: "Bạn chưa nhập đáp án nên chưa được tính điểm.",
+      correctedAnswer: item.answerDisplay
     };
   }
 
@@ -282,17 +232,15 @@ function fallbackGrade(item, userAnswer) {
       return {
         score: 10,
         isCorrect: true,
-        feedback: "Chính xác! Bạn đã tính đúng kết quả của bài toán.",
-        correctedAnswer: item.answerDisplay,
-        gradedBy: "Hệ thống"
+        feedback: "Chính xác! Bạn đã tính đúng đáp án của bài toán.",
+        correctedAnswer: item.answerDisplay
       };
     }
     return {
       score: 0,
       isCorrect: false,
-      feedback: "Kết quả chưa chính xác, bạn xem lại cách tính ở phần đáp án chuẩn nhé.",
-      correctedAnswer: item.answerDisplay,
-      gradedBy: "Hệ thống"
+      feedback: "Kết quả chưa đúng, bạn xem lại cách giải ở phần đáp án chuẩn nhé.",
+      correctedAnswer: item.answerDisplay
     };
   }
 
@@ -303,40 +251,36 @@ function fallbackGrade(item, userAnswer) {
       score: 10,
       isCorrect: true,
       feedback: "Đúng rồi! Bạn đã trả lời đúng nội dung trọng tâm của câu hỏi.",
-      correctedAnswer: item.answerDisplay,
-      gradedBy: "Hệ thống"
+      correctedAnswer: item.answerDisplay
     };
   }
 
   return {
     score: 0,
     isCorrect: false,
-    feedback: "Câu trả lời chưa nêu được ý chính của câu hỏi nên chưa đạt điểm.",
-    correctedAnswer: item.answerDisplay,
-    gradedBy: "Hệ thống"
+    feedback: "Câu trả lời chưa nêu đúng ý chính nên chưa được cộng điểm.",
+    correctedAnswer: item.answerDisplay
   };
 }
 
 async function gradeWithAI(item, userAnswer) {
-  if (!GROQ_API_KEY || typeof fetch !== "function") {
-    return null;
-  }
+  if (!GROQ_API_KEY || typeof fetch !== "function") return null;
 
   const prompt = [
-    "Chấm điểm câu trả lời của học sinh cấp 2 theo thang điểm 0-10.",
-    "Quy tắc bắt buộc:",
+    "Chấm điểm câu trả lời của học sinh cấp 2 theo thang điểm 0 hoặc 10.",
+    "Quy tắc:",
     "- Nếu trả lời sai hoặc thiếu ý chính: score = 0 và isCorrect = false.",
     "- Chỉ khi trả lời đúng: score = 10 và isCorrect = true.",
-    "- Trong phần 'feedback', hãy giải thích tự nhiên như giáo viên cấp 2; TUYỆT ĐỐI KHÔNG nhắc tới từ khóa, khớp từ, hay trùng chữ/ký tự.",
+    "- Trong 'feedback', giải thích tự nhiên như giáo viên cấp 2; TUYỆT ĐỐI KHÔNG nhắc tới từ khóa, khớp từ hay trùng chữ.",
     "Trả về DUY NHẤT JSON hợp lệ:",
-    '{"score": <0 hoặc 10>, "isCorrect": <true/false>, "feedback": "<nhận xét tự nhiên tiếng Việt>", "correctedAnswer": "<đáp án chuẩn và giải thích tiếng Việt>"}',
+    '{"score": <0 hoặc 10>, "isCorrect": <true/false>, "feedback": "<nhận xét tự nhiên tiếng Việt>", "correctedAnswer": "<đáp án chuẩn tiếng Việt>"}',
     `Câu hỏi: ${item.question}`,
     `Đáp án tham khảo: ${item.answerDisplay || ""}`,
     `Câu trả lời của học sinh: ${userAnswer}`
   ].join("\n");
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), 12000);
 
   try {
     const res = await fetch(GROQ_CHAT_URL, {
@@ -345,7 +289,7 @@ async function gradeWithAI(item, userAnswer) {
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${GROQ_API_KEY}`,
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CLBAI-Quiz/1.3",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CLBAI-Pixel/2.0",
         "Accept": "application/json"
       },
       body: JSON.stringify({
@@ -353,10 +297,7 @@ async function gradeWithAI(item, userAnswer) {
         temperature: 0.2,
         response_format: { type: "json_object" },
         messages: [
-          {
-            role: "system",
-            content: "Bạn là giáo viên cấp 2 tận tâm. Nhận xét tự nhiên, không nói kiểu liệt kê khớp từ khóa hay trùng chữ, luôn xuất JSON hợp lệ."
-          },
+          { role: "system", content: "Bạn là giáo viên cấp 2 tại Việt Nam. Luôn trả lời tiếng Việt tự nhiên và xuất JSON hợp lệ." },
           { role: "user", content: prompt }
         ]
       })
@@ -366,21 +307,16 @@ async function gradeWithAI(item, userAnswer) {
     const json = await res.json();
     let content = String(json?.choices?.[0]?.message?.content || "").trim();
     if (!content) return null;
-
     if (content.startsWith("```")) {
-      content = content.split("\n").filter((line) => !line.trim().startsWith("```")).join("\n").trim();
+      content = content.split("\n").filter((l) => !l.trim().startsWith("```")).join("\n").trim();
     }
-
     const parsed = JSON.parse(content);
     const isCorrect = Boolean(parsed.isCorrect);
-    const score = isCorrect ? 10 : 0;
-
     return {
-      score,
+      score: isCorrect ? 10 : 0,
       isCorrect,
-      feedback: String(parsed.feedback || (isCorrect ? "Đúng rồi! Bạn đã trả lời chính xác." : "Chưa đúng ý của câu hỏi.")),
-      correctedAnswer: String(parsed.correctedAnswer || item.answerDisplay || ""),
-      gradedBy: `AI (${GROQ_MODEL})`
+      feedback: String(parsed.feedback || (isCorrect ? "Đúng rồi! Bạn đã trả lời chính xác." : "Chưa đúng nội dung câu hỏi.")),
+      correctedAnswer: String(parsed.correctedAnswer || item.answerDisplay || "")
     };
   } catch (_) {
     return null;
@@ -395,428 +331,162 @@ function getSortedLeaderboard() {
     .slice(0, 15);
 }
 
-app.get("/", (req, res) => {
-  const chipsHtml = ALL_SUBJECT_NAMES.map(
-    (name) => `<button type="button" class="chip" onclick="selectSubject('${name.replace(/'/g, "\\'")}')">${name}</button>`
-  ).join("");
+// ==================== API ROUTES ====================
 
-  res.send(`<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Đố Vui Đa Môn Cấp 2</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: "Segoe UI", Arial, sans-serif;
-      background: radial-gradient(circle at top left, #1e3a8a 0%, #0f172a 50%, #090d16 100%);
-      color: #f8fafc;
-      min-height: 100vh;
-      padding: 24px 16px;
-    }
-    .shell {
-      max-width: 980px;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: 1.45fr 1fr;
-      gap: 20px;
-      align-items: start;
-    }
-    @media (max-width: 820px) {
-      .shell { grid-template-columns: 1fr; }
-    }
-    .panel {
-      background: rgba(30, 41, 59, 0.92);
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      border-radius: 18px;
-      padding: 24px;
-      box-shadow: 0 22px 50px rgba(0, 0, 0, 0.4);
-      backdrop-filter: blur(8px);
-    }
-    .hero-tag {
-      display: inline-block;
-      padding: 4px 12px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.16);
-      color: #7dd3fc;
-      font-size: 12px;
-      font-weight: 700;
-      margin-bottom: 10px;
-    }
-    h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -0.2px; }
-    h2 { margin: 0 0 12px; font-size: 19px; }
-    .sub { margin: 0 0 18px; color: #94a3b8; font-size: 14px; line-height: 1.45; }
-    label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; color: #e2e8f0; }
-    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-    .chip {
-      padding: 6px 12px;
-      border-radius: 999px;
-      border: 1px solid #475569;
-      background: #0f172a;
-      color: #e2e8f0;
-      font-size: 12.5px;
-      cursor: pointer;
-      font-weight: 600;
-      transition: 0.15s;
-    }
-    .chip:hover { border-color: #38bdf8; color: #7dd3fc; transform: translateY(-1px); }
-    .chip.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
-    input, textarea {
-      width: 100%;
-      padding: 11px 14px;
-      border-radius: 11px;
-      border: 1px solid #475569;
-      background: #0f172a;
-      color: #fff;
-      font-size: 14.5px;
-      margin-bottom: 12px;
-    }
-    input:focus, textarea:focus { outline: none; border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56,189,248,0.15); }
-    .btn {
-      padding: 11px 18px;
-      border: none;
-      border-radius: 11px;
-      font-weight: 700;
-      font-size: 14px;
-      cursor: pointer;
-      background: linear-gradient(135deg, #0ea5e9, #2563eb);
-      color: #fff;
-      transition: 0.15s;
-    }
-    .btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-next { background: linear-gradient(135deg, #22c55e, #15803d); margin-left: 8px; }
-    .btn-ghost { background: #0f172a; border: 1px solid #475569; color: #e2e8f0; padding: 7px 12px; font-size: 12.5px; }
-    .hidden { display: none; }
-    .bar-wrap { width: 100%; height: 8px; background: #0f172a; border-radius: 999px; overflow: hidden; margin-bottom: 14px; }
-    .bar { height: 100%; width: 10%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width 0.25s; }
-    .top-meta { display: flex; justify-content: space-between; font-size: 14px; color: #cbd5e1; margin-bottom: 10px; font-weight: 600; }
-    .q-box { font-size: 17.5px; line-height: 1.5; margin: 12px 0 14px; font-weight: 600; color: #f1f5f9; }
-    .result { margin-top: 16px; padding: 15px; border-radius: 12px; background: #0f172a; border-left: 4px solid #38bdf8; }
-    .result.ok { border-left-color: #22c55e; }
-    .result.bad { border-left-color: #ef4444; }
-    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; margin-bottom: 8px; }
-    .badge.ok { background: rgba(34,197,94,0.18); color: #4ade80; }
-    .badge.bad { background: rgba(239,68,68,0.18); color: #f87171; }
-    .err { color: #f87171; margin-top: 10px; font-size: 13.5px; }
-    .lb-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    .lb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-    .lb-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #0f172a;
-      border: 1px solid rgba(148,163,184,0.14);
-      border-radius: 11px;
-      padding: 10px 12px;
-      font-size: 13.5px;
-    }
-    .lb-rank { font-weight: 800; color: #38bdf8; width: 28px; }
-    .lb-name { font-weight: 700; color: #f8fafc; }
-    .lb-sub { font-size: 11.5px; color: #94a3b8; }
-    .lb-pts { font-weight: 800; color: #4ade80; }
-  </style>
-</head>
-<body>
-  <div class="shell">
-    <div class="panel">
-      <span class="hero-tag">THCS • KHO 100 CÂU • 10 CÂU MỖI LƯỢT</span>
-      <h1>Đố Vui Đa Môn Cấp 2</h1>
-      <p class="sub">Toán, Ngữ văn, Tiếng Anh, KHTN, Lịch sử, Địa lý, GDCD, Tin học, Công nghệ. Làm sai không cộng điểm, không lặp câu hỏi.</p>
-
-      <div id="setupView">
-        <label for="playerNameInput">Tên tài khoản / người chơi:</label>
-        <input id="playerNameInput" type="text" maxlength="24" placeholder="Nhập tên của bạn (ví dụ: Minh Anh, Hoàng Nam)..." />
-
-        <label>Chọn nhanh môn học:</label>
-        <div class="chips" id="chipsBox">${chipsHtml}</div>
-
-        <label for="topicInput">Hoặc nhập môn / chủ đề cấp 2:</label>
-        <input id="topicInput" type="text" value="Tổng hợp tất cả các môn" placeholder="Ví dụ: Toán, Ngữ văn, Tiếng Anh, KHTN..." />
-
-        <button id="startBtn" class="btn" onclick="startQuiz()">Bắt đầu lượt 10 câu</button>
-        <div id="setupErr" class="err"></div>
-      </div>
-
-      <div id="playView" class="hidden">
-        <div class="bar-wrap"><div id="progressBar" class="bar"></div></div>
-        <div class="top-meta">
-          <span id="playerBadge">Người chơi: ...</span>
-          <span id="qCounter">Câu 1 / 10</span>
-          <span id="scoreCounter">Điểm: 0 / 100</span>
-        </div>
-        <div id="qText" class="q-box"></div>
-        <textarea id="ansInput" rows="3" placeholder="Nhập câu trả lời của bạn..."></textarea>
-        <div>
-          <button id="submitBtn" class="btn" onclick="submitAnswer()">Nộp bài</button>
-          <button id="nextBtn" class="btn btn-next hidden" onclick="nextQuestion()">Câu tiếp theo</button>
-        </div>
-        <div id="playErr" class="err"></div>
-
-        <div id="resultCard" class="result hidden">
-          <div id="resultBadge" class="badge"></div>
-          <p id="feedbackText" style="margin: 6px 0; line-height: 1.45;"></p>
-          <p style="margin: 6px 0; color: #cbd5e1; line-height: 1.45;"><b>Đáp án chuẩn:</b> <span id="correctText"></span></p>
-        </div>
-      </div>
-
-      <div id="endView" class="hidden">
-        <h2>Hoàn thành lượt chơi!</h2>
-        <p id="finalSummary" style="font-size: 17px; margin: 10px 0 18px; line-height: 1.5;"></p>
-        <button class="btn" onclick="location.reload()">Chơi lượt mới (10 câu khác)</button>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="lb-head">
-        <h2 style="margin: 0;">Bảng Xếp Hạng Online</h2>
-        <button type="button" class="btn btn-ghost" onclick="loadLeaderboard()">Cập nhật</button>
-      </div>
-      <p class="sub" style="margin-bottom: 12px;">Điểm cao nhất của người chơi được ghi nhận trực tuyến theo từng lượt hoàn thành.</p>
-      <ul id="lbList" class="lb-list">
-        <li class="lb-item"><span style="color:#94a3b8;">Đang tải bảng xếp hạng...</span></li>
-      </ul>
-    </div>
-  </div>
-
-  <script>
-    let questions = [];
-    let idx = 0;
-    let totalScore = 0;
-    let isCurrentAnswered = false;
-    let isSubmitting = false;
-    let currentPlayer = "";
-    let currentSubject = "Tổng hợp tất cả các môn";
-
-    const savedName = localStorage.getItem("clbai_player_name") || "";
-    if (savedName) {
-      document.getElementById("playerNameInput").value = savedName;
-    }
-
-    function selectSubject(name) {
-      document.getElementById("topicInput").value = name;
-      document.querySelectorAll(".chip").forEach((el) => {
-        el.classList.toggle("active", el.textContent === name);
-      });
-    }
-
-    async function loadLeaderboard() {
-      const listEl = document.getElementById("lbList");
-      try {
-        const res = await fetch("/api/leaderboard");
-        const data = await res.json();
-        const rows = data.leaderboard || [];
-        if (!rows.length) {
-          listEl.innerHTML = '<li class="lb-item"><span style="color:#94a3b8;">Chưa có người chơi nào ghi điểm. Hãy là người đầu tiên!</span></li>';
-          return;
-        }
-        listEl.innerHTML = rows.map((r, i) => \`
-          <li class="lb-item">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span class="lb-rank">#\${i + 1}</span>
-              <div>
-                <div class="lb-name">\${escapeHtml(r.name)}</div>
-                <div class="lb-sub">\${escapeHtml(r.subject || "Tổng hợp")}</div>
-              </div>
-            </div>
-            <span class="lb-pts">\${r.score} điểm</span>
-          </li>
-        \`).join("");
-      } catch (_) {
-        listEl.innerHTML = '<li class="lb-item"><span style="color:#f87171;">Không tải được bảng xếp hạng.</span></li>';
-      }
-    }
-
-    function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    async function startQuiz() {
-      const err = document.getElementById("setupErr");
-      const btn = document.getElementById("startBtn");
-      err.textContent = "";
-
-      const name = document.getElementById("playerNameInput").value.trim();
-      if (!name) {
-        err.textContent = "Vui lòng tạo hoặc nhập tên người chơi trước khi bắt đầu.";
-        document.getElementById("playerNameInput").focus();
-        return;
-      }
-
-      currentPlayer = name;
-      localStorage.setItem("clbai_player_name", name);
-      currentSubject = document.getElementById("topicInput").value.trim() || "Tổng hợp tất cả các môn";
-
-      btn.disabled = true;
-      btn.textContent = "Đang chuẩn bị 10 câu...";
-      try {
-        const res = await fetch("/api/start", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ topic: currentSubject })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Không thể bắt đầu lượt chơi.");
-
-        questions = data.questions || [];
-        idx = 0;
-        totalScore = 0;
-        document.getElementById("playerBadge").textContent = "Người chơi: " + currentPlayer;
-        document.getElementById("setupView").classList.add("hidden");
-        document.getElementById("playView").classList.remove("hidden");
-        renderQuestion();
-      } catch (e) {
-        err.textContent = e.message;
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Bắt đầu lượt 10 câu";
-      }
-    }
-
-    function renderQuestion() {
-      isCurrentAnswered = false;
-      isSubmitting = false;
-      const item = questions[idx];
-      document.getElementById("playErr").textContent = "";
-      document.getElementById("qCounter").textContent = "Câu " + (idx + 1) + " / " + questions.length;
-      document.getElementById("scoreCounter").textContent = "Điểm: " + totalScore + " / " + (questions.length * 10);
-      document.getElementById("progressBar").style.width = (((idx + 1) / questions.length) * 100) + "%";
-      document.getElementById("qText").textContent = item.question;
-
-      const ansEl = document.getElementById("ansInput");
-      ansEl.value = "";
-      ansEl.disabled = false;
-      ansEl.focus();
-
-      const subBtn = document.getElementById("submitBtn");
-      subBtn.disabled = false;
-      subBtn.textContent = "Nộp bài";
-
-      document.getElementById("nextBtn").classList.add("hidden");
-      document.getElementById("resultCard").classList.add("hidden");
-    }
-
-    async function submitAnswer() {
-      if (isCurrentAnswered || isSubmitting) return;
-      const err = document.getElementById("playErr");
-      err.textContent = "";
-
-      const ansEl = document.getElementById("ansInput");
-      const userAnswer = ansEl.value.trim();
-      if (!userAnswer) {
-        err.textContent = "Vui lòng nhập đáp án trước khi nộp bài.";
-        return;
-      }
-
-      isSubmitting = true;
-      const subBtn = document.getElementById("submitBtn");
-      subBtn.disabled = true;
-      subBtn.textContent = "Đang chấm bài...";
-
-      try {
-        const res = await fetch("/api/grade", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ item: questions[idx], userAnswer })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Lỗi chấm điểm.");
-
-        isCurrentAnswered = true;
-        ansEl.disabled = true;
-
-        const pts = data.isCorrect ? (Number(data.score) || 10) : 0;
-        totalScore += pts;
-        document.getElementById("scoreCounter").textContent = "Điểm: " + totalScore + " / " + (questions.length * 10);
-
-        const card = document.getElementById("resultCard");
-        const badge = document.getElementById("resultBadge");
-        card.classList.remove("hidden", "ok", "bad");
-        badge.classList.remove("ok", "bad");
-
-        if (data.isCorrect) {
-          card.classList.add("ok");
-          badge.classList.add("ok");
-          badge.textContent = "+" + pts + " điểm • Chính xác";
-        } else {
-          card.classList.add("bad");
-          badge.classList.add("bad");
-          badge.textContent = "0 điểm • Chưa chính xác";
-        }
-
-        document.getElementById("feedbackText").textContent = data.feedback || "";
-        document.getElementById("correctText").textContent = data.correctedAnswer || "";
-        document.getElementById("nextBtn").classList.remove("hidden");
-      } catch (e) {
-        err.textContent = e.message;
-        subBtn.disabled = false;
-        subBtn.textContent = "Nộp bài";
-      } finally {
-        isSubmitting = false;
-      }
-    }
-
-    async function finishAndSaveScore() {
-      document.getElementById("playView").classList.add("hidden");
-      document.getElementById("endView").classList.remove("hidden");
-      document.getElementById("finalSummary").textContent =
-        currentPlayer + " đạt " + totalScore + " / " + (questions.length * 10) + " điểm ở chủ đề " + currentSubject + ".";
-
-      try {
-        await fetch("/api/leaderboard", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: currentPlayer,
-            score: totalScore,
-            subject: currentSubject
-          })
-        });
-        await loadLeaderboard();
-      } catch (_) {}
-    }
-
-    function nextQuestion() {
-      if (!isCurrentAnswered) return;
-      idx++;
-      if (idx < questions.length) {
-        renderQuestion();
-      } else {
-        finishAndSaveScore();
-      }
-    }
-
-    loadLeaderboard();
-  </script>
-</body>
-</html>`);
+app.get("/api/health", (req, res) => {
+  res.json({ ok: true, totalQuestions: QUESTION_BANK_1000.length, rounds: 20 });
 });
 
-app.post("/api/start", (req, res) => {
-  const topic = String(req.body?.topic || "Tổng hợp tất cả các môn").trim();
-  const bank = buildBank(topic);
-  const copy = [...bank];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
+app.get("/api/leaderboard", (req, res) => {
+  res.json({ leaderboard: getSortedLeaderboard() });
+});
+
+app.post("/api/leaderboard", (req, res) => {
+  const name = String(req.body?.name || "").trim().slice(0, 24);
+  const mode = String(req.body?.mode || "solo").trim().slice(0, 24);
+  const score = Number(req.body?.score);
+  if (!name || Number.isNaN(score)) {
+    return res.status(400).json({ error: "Thiếu tên hoặc điểm." });
   }
-  const uniqueTen = [];
-  const used = new Set();
-  for (const q of copy) {
-    const key = String(q.question || "").trim().toLowerCase();
-    if (!used.has(key)) {
-      used.add(key);
-      uniqueTen.push(q);
-      if (uniqueTen.length === 10) break;
+  const cleanScore = Math.max(0, Math.min(9999, Math.round(score)));
+  const key = name.toLowerCase();
+  const prev = LEADERBOARD.get(key);
+  LEADERBOARD.set(key, {
+    name,
+    score: prev ? Math.max(prev.score, cleanScore) : cleanScore,
+    mode,
+    updatedAt: Date.now()
+  });
+  res.json({ leaderboard: getSortedLeaderboard() });
+});
+
+app.get("/api/campaign", (req, res) => {
+  res.json({
+    totalRounds: 20,
+    questionsPerRound: 10,
+    totalBankSize: QUESTION_BANK_1000.length,
+    rounds: CAMPAIGN_20_ROUNDS.map((r) => ({ round: r.round, count: r.questions.length }))
+  });
+});
+
+app.get("/api/campaign/:round", (req, res) => {
+  const rNum = Number(req.params.round);
+  const found = CAMPAIGN_20_ROUNDS.find((r) => r.round === rNum);
+  if (!found) {
+    return res.status(404).json({ error: "Không tìm thấy vòng chơi." });
+  }
+  res.json({ round: found.round, questions: found.questions });
+});
+
+app.post("/api/solo/matchmake", (req, res) => {
+  const playerName = String(req.body?.name || "Người chơi").trim().slice(0, 24) || "Người chơi";
+  const playerId = crypto.randomUUID();
+
+  // Ghép với người chơi thật đang chờ nếu có
+  const partnerIdx = WAITING_QUEUE.findIndex((w) => w.playerId !== playerId);
+  if (partnerIdx !== -1) {
+    const partner = WAITING_QUEUE.splice(partnerIdx, 1)[0];
+    const matchId = crypto.randomUUID();
+    const shuffled = [...QUESTION_BANK_1000].sort(() => Math.random() - 0.5).slice(0, 30);
+    const match = {
+      matchId,
+      startedAt: Date.now(),
+      durationSec: 90,
+      isBotMatch: false,
+      players: {
+        [playerId]: { name: playerName, score: 0, isBot: false },
+        [partner.playerId]: { name: partner.name, score: 0, isBot: false }
+      },
+      questions: shuffled
+    };
+    SOLO_MATCHES.set(matchId, match);
+    return res.json({ status: "matched", matchId, playerId, match });
+  }
+
+  // Tạo trận chờ (nếu không có người khác vào sau 3 giây sẽ tự ghép đối thủ ngẫu nhiên)
+  const matchId = crypto.randomUUID();
+  const shuffled = [...QUESTION_BANK_1000].sort(() => Math.random() - 0.5).slice(0, 30);
+  const botNames = ["MinhKhôi_2K", "LanAnh_9A", "QuốcBảo_THCS", "ThảoVy_Pro", "TuấnKiệt_8B"];
+  const botName = botNames[Math.floor(Math.random() * botNames.length)];
+
+  const match = {
+    matchId,
+    startedAt: Date.now(),
+    durationSec: 90,
+    isBotMatch: true,
+    players: {
+      [playerId]: { name: playerName, score: 0, isBot: false },
+      bot: { name: botName, score: 0, isBot: true }
+    },
+    questions: shuffled
+  };
+  SOLO_MATCHES.set(matchId, match);
+  WAITING_QUEUE.push({ playerId, name: playerName, matchId });
+
+  res.json({ status: "matched", matchId, playerId, match });
+});
+
+app.post("/api/solo/submit", async (req, res) => {
+  const { matchId, playerId, item, userAnswer } = req.body || {};
+  const match = SOLO_MATCHES.get(matchId);
+  if (!match || !item) {
+    return res.status(400).json({ error: "Trận đấu không tồn tại hoặc đã kết thúc." });
+  }
+
+  const elapsedSec = Math.floor((Date.now() - match.startedAt) / 1000);
+  const remainingSec = Math.max(0, match.durationSec - elapsedSec);
+
+  if (remainingSec <= 0) {
+    return res.json({ expired: true, remainingSec: 0, match });
+  }
+
+  const aiResult = await gradeWithAI(item, userAnswer);
+  const graded = aiResult || fallbackGrade(item, userAnswer);
+  const gained = graded.isCorrect ? 10 : 0;
+
+  if (match.players[playerId]) {
+    match.players[playerId].score += gained;
+  }
+
+  // Đối thủ ngẫu nhiên cũng ghi điểm theo thời gian trôi qua
+  if (match.players.bot && match.isBotMatch) {
+    const expectedBotScore = Math.min(90, Math.floor(elapsedSec / 6) * 10);
+    if (expectedBotScore > match.players.bot.score) {
+      match.players.bot.score = expectedBotScore;
     }
   }
-  res.json({ questions: uniqueTen });
+
+  res.json({
+    expired: false,
+    remainingSec,
+    score: gained,
+    isCorrect: graded.isCorrect,
+    feedback: graded.feedback,
+    correctedAnswer: graded.correctedAnswer,
+    match
+  });
+});
+
+app.get("/api/solo/status/:matchId", (req, res) => {
+  const match = SOLO_MATCHES.get(req.params.matchId);
+  if (!match) {
+    return res.status(404).json({ error: "Không tìm thấy trận đấu." });
+  }
+  const elapsedSec = Math.floor((Date.now() - match.startedAt) / 1000);
+  const remainingSec = Math.max(0, match.durationSec - elapsedSec);
+
+  if (match.players.bot && match.isBotMatch && remainingSec > 0) {
+    const expectedBotScore = Math.min(90, Math.floor(elapsedSec / 6) * 10);
+    if (expectedBotScore > match.players.bot.score) {
+      match.players.bot.score = expectedBotScore;
+    }
+  }
+
+  res.json({
+    remainingSec,
+    finished: remainingSec <= 0,
+    match
+  });
 });
 
 app.post("/api/grade", async (req, res) => {
@@ -832,33 +502,764 @@ app.post("/api/grade", async (req, res) => {
   return res.json(fallbackGrade(item, userAnswer));
 });
 
-app.get("/api/leaderboard", (req, res) => {
-  res.json({ leaderboard: getSortedLeaderboard() });
-});
+// ==================== GIAO DIỆN PIXEL / RETRO + CHƠI ĐƠN 20 VÒNG + SOLO 90s ====================
 
-app.post("/api/leaderboard", (req, res) => {
-  const rawName = String(req.body?.name || "").trim().slice(0, 24);
-  const subject = String(req.body?.subject || "Tổng hợp tất cả các môn").trim().slice(0, 40);
-  const numericScore = Number(req.body?.score);
-  if (!rawName || Number.isNaN(numericScore)) {
-    return res.status(400).json({ error: "Thiếu tên hoặc điểm hợp lệ." });
-  }
-  const clampedScore = Math.max(0, Math.min(100, Math.round(numericScore)));
-  const key = rawName.toLowerCase();
-  const prev = LEADERBOARD.get(key);
+app.get("/", (req, res) => {
+  res.send(`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GAME — Đố Vui Cấp 2</title>
+  <style>
+    * { box-sizing: border-box; image-rendering: pixelated; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 20% 25%, rgba(255,255,255,0.45) 0 4px, transparent 5px),
+        radial-gradient(circle at 78% 30%, rgba(255,255,255,0.45) 0 4px, transparent 5px),
+        linear-gradient(180deg, #ff9d42 0%, #ffc266 56%, #ffe885 78%, #34b233 78%, #228b22 84%, #6b3e26 84%, #4a2917 100%);
+      color: #1f130a;
+      overflow-x: hidden;
+    }
 
-  if (!prev || clampedScore >= prev.score) {
-    LEADERBOARD.set(key, {
-      name: rawName,
-      score: prev ? Math.max(prev.score, clampedScore) : clampedScore,
-      subject,
-      updatedAt: Date.now()
-    });
-  }
-  res.json({ leaderboard: getSortedLeaderboard() });
+    /* Trang trí mây & hoa pixel ở màn hình chính */
+    .pixel-scene {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .cloud {
+      position: absolute;
+      width: 110px;
+      height: 36px;
+      background: #fff8e7;
+      border: 3px solid #eab366;
+      border-radius: 18px;
+      box-shadow: 24px -10px 0 -4px #fff8e7, -22px 6px 0 -6px #fff8e7;
+    }
+    .cloud.c1 { top: 64px; left: 18%; }
+    .cloud.c2 { top: 120px; right: 16%; }
+
+    .sunflower {
+      position: fixed;
+      right: 42px;
+      bottom: 112px;
+      width: 28px;
+      height: 92px;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .sunflower .stem {
+      position: absolute;
+      left: 11px;
+      top: 26px;
+      width: 6px;
+      height: 66px;
+      background: #15803d;
+    }
+    .sunflower .head {
+      position: relative;
+      width: 28px;
+      height: 28px;
+      background: #facc15;
+      border: 3px solid #b45309;
+    }
+    .sunflower .core {
+      position: absolute;
+      left: 7px;
+      top: 7px;
+      width: 14px;
+      height: 14px;
+      background: #451a03;
+    }
+
+    .bush {
+      position: fixed;
+      right: 92px;
+      bottom: 112px;
+      width: 120px;
+      height: 34px;
+      background: #166534;
+      border: 3px solid #052e16;
+      border-radius: 16px 16px 4px 4px;
+      box-shadow: inset 12px 6px 0 #22c55e, 18px 8px 0 #14532d;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Nút Cúp & VS góc trái có tooltip khi hover */
+    .side-controls {
+      position: fixed;
+      left: 24px;
+      top: 115px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      z-index: 20;
+    }
+    .icon-btn-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .pixel-icon-btn {
+      width: 64px;
+      height: 64px;
+      border: 4px solid #3b1e0a;
+      border-radius: 10px;
+      background: #fff3d1;
+      box-shadow: 0 5px 0 #3b1e0a;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 30px;
+      transition: transform 0.1s;
+    }
+    .pixel-icon-btn:hover { transform: translateY(-2px); background: #ffffff; }
+    .pixel-icon-btn.vs-btn {
+      background: #ef4444;
+      color: #fff;
+      font-weight: 900;
+      font-size: 22px;
+      letter-spacing: -1px;
+    }
+    .tooltip-text {
+      visibility: hidden;
+      opacity: 0;
+      position: absolute;
+      left: 76px;
+      white-space: nowrap;
+      background: #1e1b18;
+      color: #fef08a;
+      border: 2px solid #f59e0b;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      transition: opacity 0.15s;
+      pointer-events: none;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+    }
+    .icon-btn-wrap:hover .tooltip-text {
+      visibility: visible;
+      opacity: 1;
+    }
+
+    /* Màn hình chính trung tâm */
+    .home-center {
+      position: relative;
+      z-index: 10;
+      max-width: 640px;
+      margin: 0 auto;
+      padding-top: 95px;
+      text-align: center;
+    }
+    .game-logo {
+      font-size: clamp(52px, 10vw, 88px);
+      font-weight: 900;
+      letter-spacing: 8px;
+      color: #4a1c08;
+      text-shadow: 4px 4px 0 #fde68a, 7px 7px 0 rgba(59, 30, 10, 0.35);
+      margin: 0 0 14px;
+    }
+    .name-row {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      background: rgba(255, 251, 235, 0.92);
+      border: 3px solid #3b1e0a;
+      padding: 8px 12px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      box-shadow: 0 4px 0 #3b1e0a;
+    }
+    .name-row input {
+      border: 2px solid #92400e;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 14px;
+      font-weight: 700;
+      background: #fff;
+      color: #1f130a;
+      width: 210px;
+    }
+    .start-btn {
+      display: inline-block;
+      min-width: 250px;
+      padding: 16px 36px;
+      font-size: 26px;
+      font-weight: 900;
+      color: #1f130a;
+      background: #f97316;
+      border: 4px solid #1f130a;
+      box-shadow: inset 0 4px 0 #fdba74, inset 0 -4px 0 #c2410c, 0 6px 0 #1f130a;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: transform 0.08s;
+    }
+    .start-btn:hover { background: #fb923c; }
+    .start-btn:active { transform: translateY(3px); }
+
+    /* Hộp chơi game / 20 vòng / solo */
+    .game-card {
+      position: relative;
+      z-index: 15;
+      max-width: 820px;
+      margin: 28px auto;
+      background: rgba(255, 251, 235, 0.96);
+      border: 4px solid #3b1e0a;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 10px 0 #3b1e0a, 0 22px 45px rgba(0,0,0,0.4);
+      color: #1f130a;
+    }
+    .hidden { display: none !important; }
+
+    /* Lưới 20 vòng với 3 trạng thái màu: bạc / vàng / xanh */
+    .rounds-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin: 16px 0;
+    }
+    @media (max-width: 560px) {
+      .rounds-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+    .round-btn {
+      padding: 12px 8px;
+      border: 3px solid #1f130a;
+      border-radius: 8px;
+      font-weight: 800;
+      font-size: 14px;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #1f130a;
+    }
+    .round-btn.silver {
+      background: #cbd5e1;
+      color: #334155;
+      cursor: not-allowed;
+      opacity: 0.9;
+    }
+    .round-btn.yellow {
+      background: #facc15;
+      color: #1f130a;
+    }
+    .round-btn.green {
+      background: #22c55e;
+      color: #052e16;
+    }
+
+    textarea.ans-box {
+      width: 100%;
+      padding: 12px;
+      border: 3px solid #3b1e0a;
+      border-radius: 8px;
+      font-size: 15px;
+      background: #fff;
+      color: #1f130a;
+      margin: 10px 0;
+    }
+    .act-btn {
+      padding: 10px 18px;
+      border: 3px solid #1f130a;
+      border-radius: 8px;
+      font-weight: 800;
+      cursor: pointer;
+      background: #0284c7;
+      color: #fff;
+      box-shadow: 0 4px 0 #1f130a;
+    }
+    .act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .act-btn.green { background: #16a34a; }
+    .act-btn.gray { background: #e2e8f0; color: #1f130a; }
+
+    .fb-box {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 8px;
+      border: 2px solid #3b1e0a;
+      background: #fef9c3;
+    }
+    .fb-box.ok { background: #dcfce7; }
+    .fb-box.bad { background: #fee2e2; }
+
+    /* Modal Bảng xếp hạng */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 480px;
+      background: #fffbeb;
+      border: 4px solid #3b1e0a;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 8px 0 #3b1e0a;
+      color: #1f130a;
+    }
+    .lb-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: #fff;
+      border: 2px solid #d6d3d1;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="pixel-scene">
+    <div class="cloud c1"></div>
+    <div class="cloud c2"></div>
+  </div>
+  <div class="bush"></div>
+  <div class="sunflower">
+    <div class="head"><div class="core"></div></div>
+    <div class="stem"></div>
+  </div>
+
+  <!-- Nút Cúp & VS bên trái -->
+  <div class="side-controls">
+    <div class="icon-btn-wrap">
+      <button type="button" class="pixel-icon-btn" onclick="openLeaderboard()" aria-label="Bảng xếp hạng">🏆</button>
+      <span class="tooltip-text">bảng xếp hạng</span>
+    </div>
+    <div class="icon-btn-wrap">
+      <button type="button" class="pixel-icon-btn vs-btn" onclick="startSoloMatch()" aria-label="Ghép trận ngẫu nhiên">VS</button>
+      <span class="tooltip-text">ghép trận ngẫu nhiên</span>
+    </div>
+  </div>
+
+  <!-- Màn hình chính -->
+  <div id="homeScreen" class="home-center">
+    <h1 class="game-logo">GAME</h1>
+    <div class="name-row">
+      <span>Tên:</span>
+      <input id="playerName" type="text" maxlength="24" placeholder="Nhập tên người chơi..." />
+    </div>
+    <br />
+    <button type="button" class="start-btn" onclick="openCampaignLobby()">Start</button>
+    <div id="homeMsg" style="margin-top:12px;font-weight:800;color:#4a1c08;"></div>
+  </div>
+
+  <!-- Chế độ chơi đơn 20 vòng (không có bảng xếp hạng) -->
+  <div id="campaignLobby" class="game-card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h2 style="margin:0;">Chơi Đơn — 20 Vòng (Mỗi Vòng 10 Câu, Dễ → Khó)</h2>
+      <button type="button" class="act-btn gray" onclick="backToHome()">Trang chủ</button>
+    </div>
+    <p style="margin:8px 0 4px;font-size:14px;">
+      Màu <b>Bạc</b>: Chưa mở • Màu <b>Vàng</b>: Vòng đang làm • Màu <b>Xanh</b>: Đã hoàn thành.
+    </p>
+    <div id="roundsGrid" class="rounds-grid"></div>
+  </div>
+
+  <!-- Đang làm câu hỏi (Chơi đơn hoặc Solo 90s) -->
+  <div id="playScreen" class="game-card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <b id="modeHeader">Đang chơi...</b>
+      <span id="timerBadge" class="hidden" style="background:#ef4444;color:#fff;padding:4px 10px;border-radius:6px;font-weight:800;">01:30</span>
+      <span id="scoreHeader" style="font-weight:800;">Điểm: 0</span>
+      <button type="button" class="act-btn gray" onclick="backToHome()">Thoát</button>
+    </div>
+    <div id="vsScoreBar" class="hidden" style="margin-top:8px;padding:8px 12px;background:#fef3c7;border:2px solid #3b1e0a;border-radius:8px;font-weight:800;"></div>
+
+    <div id="qProgress" style="margin-top:12px;font-size:14px;font-weight:700;color:#57534e;"></div>
+    <div id="qContent" style="margin:10px 0 12px;font-size:18px;font-weight:800;line-height:1.45;"></div>
+
+    <textarea id="ansInput" class="ans-box" rows="3" placeholder="Nhập đáp án của bạn..."></textarea>
+    <div>
+      <button id="submitBtn" type="button" class="act-btn" onclick="submitAnswer()">Nộp bài</button>
+      <button id="nextBtn" type="button" class="act-btn green hidden" onclick="nextStep()">Câu tiếp theo</button>
+    </div>
+    <div id="playErr" style="color:#b91c1c;font-weight:700;margin-top:8px;"></div>
+
+    <div id="feedbackCard" class="fb-box hidden">
+      <div id="fbBadge" style="font-weight:900;margin-bottom:4px;"></div>
+      <div id="fbText" style="line-height:1.45;"></div>
+      <div style="margin-top:6px;"><b>Đáp án chuẩn:</b> <span id="fbCorr"></span></div>
+    </div>
+  </div>
+
+  <!-- Modal Bảng xếp hạng online -->
+  <div id="lbModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;">🏆 Bảng Xếp Hạng Online</h3>
+        <button type="button" class="act-btn gray" onclick="closeLeaderboard()">Đóng</button>
+      </div>
+      <div id="lbContainer">Đang tải...</div>
+    </div>
+  </div>
+
+  <script>
+    const COMPLETED_KEY = "clbai_completed_rounds_v1";
+    const NAME_KEY = "clbai_player_name_v1";
+
+    let playerName = localStorage.getItem(NAME_KEY) || "Người chơi";
+    document.getElementById("playerName").value = playerName;
+
+    let completedRounds = new Set(JSON.parse(localStorage.getItem(COMPLETED_KEY) || "[]"));
+    let mode = "campaign"; // "campaign" | "solo"
+    let currentRound = 1;
+    let questions = [];
+    let qIdx = 0;
+    let score = 0;
+    let answeredCurrent = false;
+    let submitting = false;
+
+    // Solo state
+    let matchId = null;
+    let playerId = null;
+    let remainingSec = 90;
+    let countdownTimer = null;
+    let soloPollTimer = null;
+
+    function getPlayerName() {
+      const val = document.getElementById("playerName").value.trim() || "Người chơi";
+      playerName = val;
+      localStorage.setItem(NAME_KEY, val);
+      return val;
+    }
+
+    function hideAllScreens() {
+      document.getElementById("homeScreen").classList.add("hidden");
+      document.getElementById("campaignLobby").classList.add("hidden");
+      document.getElementById("playScreen").classList.add("hidden");
+    }
+
+    function clearSoloTimers() {
+      if (countdownTimer) clearInterval(countdownTimer);
+      if (soloPollTimer) clearInterval(soloPollTimer);
+      countdownTimer = null;
+      soloPollTimer = null;
+    }
+
+    function backToHome() {
+      clearSoloTimers();
+      hideAllScreens();
+      document.getElementById("homeScreen").classList.remove("hidden");
+    }
+
+    function getHighestUnlockedRound() {
+      let highest = 1;
+      for (let r = 1; r <= 20; r++) {
+        if (completedRounds.has(r)) {
+          highest = Math.min(20, r + 1);
+        } else {
+          break;
+        }
+      }
+      return highest;
+    }
+
+    function renderRoundsGrid() {
+      const grid = document.getElementById("roundsGrid");
+      const activeRound = getHighestUnlockedRound();
+      grid.innerHTML = "";
+
+      for (let r = 1; r <= 20; r++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "round-btn";
+        btn.textContent = "Vòng " + r;
+
+        if (completedRounds.has(r)) {
+          btn.classList.add("green");
+          btn.title = "Đã hoàn thành (Màu xanh)";
+          btn.onclick = () => startCampaignRound(r);
+        } else if (r === activeRound) {
+          btn.classList.add("yellow");
+          btn.title = "Vòng đang làm (Màu vàng)";
+          btn.onclick = () => startCampaignRound(r);
+        } else {
+          btn.classList.add("silver");
+          btn.title = "Hoàn thành vòng trước để mở (Màu bạc)";
+          btn.disabled = true;
+        }
+        grid.appendChild(btn);
+      }
+    }
+
+    function openCampaignLobby() {
+      getPlayerName();
+      clearSoloTimers();
+      hideAllScreens();
+      renderRoundsGrid();
+      document.getElementById("campaignLobby").classList.remove("hidden");
+    }
+
+    async function startCampaignRound(r) {
+      mode = "campaign";
+      currentRound = r;
+      qIdx = 0;
+      score = 0;
+
+      const res = await fetch("/api/campaign/" + r);
+      const data = await res.json();
+      questions = data.questions || [];
+
+      hideAllScreens();
+      document.getElementById("playScreen").classList.remove("hidden");
+      document.getElementById("timerBadge").classList.add("hidden");
+      document.getElementById("vsScoreBar").classList.add("hidden");
+      document.getElementById("modeHeader").textContent = "Chơi đơn — Vòng " + r + "/20 (" + getPlayerName() + ")";
+      renderQuestion();
+    }
+
+    async function startSoloMatch() {
+      const name = getPlayerName();
+      clearSoloTimers();
+      document.getElementById("homeMsg").textContent = "Đang ghép trận ngẫu nhiên 1 phút 30 giây...";
+
+      const res = await fetch("/api/solo/matchmake", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      const data = await res.json();
+      document.getElementById("homeMsg").textContent = "";
+
+      if (!res.ok) {
+        document.getElementById("homeMsg").textContent = data.error || "Không thể ghép trận.";
+        return;
+      }
+
+      mode = "solo";
+      matchId = data.matchId;
+      playerId = data.playerId;
+      questions = data.match.questions || [];
+      qIdx = 0;
+      score = 0;
+      remainingSec = data.match.durationSec || 90;
+
+      hideAllScreens();
+      document.getElementById("playScreen").classList.remove("hidden");
+      document.getElementById("timerBadge").classList.remove("hidden");
+      document.getElementById("vsScoreBar").classList.remove("hidden");
+      document.getElementById("modeHeader").textContent = "SOLO 1v1 — 1 phút 30 giây";
+      updateSoloScoreboard(data.match);
+      updateTimerText();
+      renderQuestion();
+
+      countdownTimer = setInterval(() => {
+        remainingSec--;
+        updateTimerText();
+        if (remainingSec <= 0) {
+          finishSoloMatch();
+        }
+      }, 1000);
+
+      soloPollTimer = setInterval(async () => {
+        if (!matchId) return;
+        const stRes = await fetch("/api/solo/status/" + matchId);
+        if (stRes.ok) {
+          const stData = await stRes.json();
+          updateSoloScoreboard(stData.match);
+          if (stData.finished) {
+            finishSoloMatch(stData.match);
+          }
+        }
+      }, 2500);
+    }
+
+    function updateTimerText() {
+      const safe = Math.max(0, remainingSec);
+      const mm = String(Math.floor(safe / 60)).padStart(2, "0");
+      const ss = String(safe % 60).padStart(2, "0");
+      document.getElementById("timerBadge").textContent = mm + ":" + ss;
+    }
+
+    function updateSoloScoreboard(match) {
+      if (!match || !match.players) return;
+      const entries = Object.entries(match.players);
+      const parts = entries.map(([pid, p]) => (pid === playerId ? "Bạn (" + p.name + "): " + p.score + "đ" : p.name + ": " + p.score + "đ"));
+      document.getElementById("vsScoreBar").textContent = "Tỉ số trận đấu: " + parts.join("  |  ");
+    }
+
+    function renderQuestion() {
+      answeredCurrent = false;
+      submitting = false;
+      const item = questions[qIdx];
+      if (!item) return;
+
+      document.getElementById("playErr").textContent = "";
+      document.getElementById("qProgress").textContent = "Câu " + (qIdx + 1) + " / " + questions.length;
+      document.getElementById("scoreHeader").textContent = "Điểm: " + score;
+      document.getElementById("qContent").textContent = item.question;
+
+      const ansEl = document.getElementById("ansInput");
+      ansEl.value = "";
+      ansEl.disabled = false;
+      ansEl.focus();
+
+      const subBtn = document.getElementById("submitBtn");
+      subBtn.disabled = false;
+      subBtn.textContent = "Nộp bài";
+
+      document.getElementById("nextBtn").classList.add("hidden");
+      document.getElementById("feedbackCard").classList.add("hidden");
+    }
+
+    async function submitAnswer() {
+      if (answeredCurrent || submitting) return;
+      const ansEl = document.getElementById("ansInput");
+      const userAnswer = ansEl.value.trim();
+      document.getElementById("playErr").textContent = "";
+
+      if (!userAnswer) {
+        document.getElementById("playErr").textContent = "Vui lòng nhập đáp án trước khi nộp bài.";
+        return;
+      }
+
+      submitting = true;
+      const subBtn = document.getElementById("submitBtn");
+      subBtn.disabled = true;
+      subBtn.textContent = "Đang chấm...";
+
+      try {
+        if (mode === "solo") {
+          const res = await fetch("/api/solo/submit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ matchId, playerId, item: questions[qIdx], userAnswer })
+          });
+          const data = await res.json();
+          if (data.expired) {
+            finishSoloMatch(data.match);
+            return;
+          }
+          answeredCurrent = true;
+          ansEl.disabled = true;
+          const pts = data.isCorrect ? 10 : 0;
+          score += pts;
+          document.getElementById("scoreHeader").textContent = "Điểm: " + score;
+          updateSoloScoreboard(data.match);
+          showFeedback(data.isCorrect, pts, data.feedback, data.correctedAnswer);
+          document.getElementById("nextBtn").classList.remove("hidden");
+        } else {
+          const res = await fetch("/api/grade", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ item: questions[qIdx], userAnswer })
+          });
+          const data = await res.json();
+          answeredCurrent = true;
+          ansEl.disabled = true;
+          const pts = data.isCorrect ? 10 : 0;
+          score += pts;
+          document.getElementById("scoreHeader").textContent = "Điểm: " + score;
+          showFeedback(data.isCorrect, pts, data.feedback, data.correctedAnswer);
+          document.getElementById("nextBtn").classList.remove("hidden");
+        }
+      } catch (e) {
+        document.getElementById("playErr").textContent = "Lỗi kết nối khi chấm bài.";
+        subBtn.disabled = false;
+        subBtn.textContent = "Nộp bài";
+      } finally {
+        submitting = false;
+      }
+    }
+
+    function showFeedback(isCorrect, pts, fb, corr) {
+      const card = document.getElementById("feedbackCard");
+      card.classList.remove("hidden", "ok", "bad");
+      card.classList.add(isCorrect ? "ok" : "bad");
+      document.getElementById("fbBadge").textContent = isCorrect ? ("+" + pts + " điểm — Chính xác!") : "0 điểm — Chưa chính xác";
+      document.getElementById("fbText").textContent = fb || "";
+      document.getElementById("fbCorr").textContent = corr || "";
+    }
+
+    function nextStep() {
+      if (!answeredCurrent) return;
+      qIdx++;
+      if (qIdx < questions.length) {
+        renderQuestion();
+      } else if (mode === "campaign") {
+        completedRounds.add(currentRound);
+        localStorage.setItem(COMPLETED_KEY, JSON.stringify(Array.from(completedRounds)));
+        alert("Hoàn thành Vòng " + currentRound + "! Điểm vòng này: " + score + " / " + (questions.length * 10));
+        openCampaignLobby();
+      } else {
+        qIdx = 0;
+        renderQuestion();
+      }
+    }
+
+    async function finishSoloMatch(finalMatch) {
+      clearSoloTimers();
+      let myScore = score;
+      let oppName = "Đối thủ";
+      let oppScore = 0;
+
+      if (finalMatch && finalMatch.players) {
+        for (const [pid, p] of Object.entries(finalMatch.players)) {
+          if (pid === playerId) myScore = p.score;
+          else {
+            oppName = p.name;
+            oppScore = p.score;
+          }
+        }
+      }
+
+      let outcome = "Hòa nhau!";
+      if (myScore > oppScore) outcome = "Bạn đã THẮNG!";
+      else if (myScore < oppScore) outcome = oppName + " đã THẮNG!";
+
+      try {
+        await fetch("/api/leaderboard", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: getPlayerName(), score: myScore, mode: "Solo 90s" })
+        });
+      } catch (_) {}
+
+      alert("Hết 1 phút 30 giây! " + outcome + " — Bạn: " + myScore + " điểm | " + oppName + ": " + oppScore + " điểm.");
+      backToHome();
+    }
+
+    async function openLeaderboard() {
+      document.getElementById("lbModal").classList.remove("hidden");
+      const box = document.getElementById("lbContainer");
+      box.textContent = "Đang tải bảng xếp hạng...";
+      try {
+        const res = await fetch("/api/leaderboard");
+        const data = await res.json();
+        const rows = data.leaderboard || [];
+        if (!rows.length) {
+          box.textContent = "Chưa có dữ liệu xếp hạng. Hãy đấu Solo 90 giây để ghi điểm!";
+          return;
+        }
+        box.innerHTML = rows.map((r, i) =>
+          '<div class="lb-row"><span>#' + (i + 1) + ' ' + r.name + '</span><span>' + r.score + ' điểm</span></div>'
+        ).join("");
+      } catch (_) {
+        box.textContent = "Không tải được bảng xếp hạng.";
+      }
+    }
+
+    function closeLeaderboard() {
+      document.getElementById("lbModal").classList.add("hidden");
+    }
+  </script>
+</body>
+</html>`);
 });
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log("Server running on port", PORT);
+  console.log("Server running on port", PORT, "| Bank size:", QUESTION_BANK_1000.length);
 });
