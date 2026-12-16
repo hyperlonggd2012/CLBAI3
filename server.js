@@ -8,7 +8,10 @@ const GROQ_API_KEY = String(process.env.GROQ_API_KEY || process.env.AI_API_KEY |
 const GROQ_MODEL = String(process.env.GROQ_MODEL || "llama-3.1-8b-instant").trim();
 const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
 
-const LEADERBOARD = new Map();
+// Lưu tách biệt 2 bảng xếp hạng: solo cao nhất & điểm test tư duy cao nhất
+const SOLO_LEADERBOARD = new Map();
+const LOGIC_LEADERBOARD = new Map();
+
 const WAITING_QUEUE = [];
 const SOLO_MATCHES = new Map();
 
@@ -209,6 +212,87 @@ const CAMPAIGN_20_ROUNDS = Array.from({ length: 20 }, (_, rIdx) => {
   };
 });
 
+// ==================== NGÂN HÀNG TEST TƯ DUY ====================
+
+function buildLogicQuestions() {
+  const bank = [];
+  const seen = new Set();
+
+  const staticLogic = [
+    { q: "Tìm số tiếp theo trong dãy số: 2, 4, 8, 16, 32, ?", ansVal: 64, ansDisp: "64 — Mỗi số đứng sau gấp đôi số đứng trước (32 × 2 = 64)." },
+    { q: "Tìm số tiếp theo trong dãy số: 1, 3, 6, 10, 15, ?", ansVal: 21, ansDisp: "21 — Khoảng cách tăng dần +2, +3, +4, +5, +6 (15 + 6 = 21)." },
+    { q: "Tìm số tiếp theo trong dãy số: 5, 9, 13, 17, ?", ansVal: 21, ansDisp: "21 — Mỗi số tăng thêm 4 đơn vị (17 + 4 = 21)." },
+    { q: "Một chiếc áo giá 120.000đ đang giảm 25%. Hỏi giá sau khi giảm là bao nhiêu nghìn đồng?", ansVal: 90, ansDisp: "90 — Giảm 25% tức là giảm 30 nghìn đồng, còn 120 - 30 = 90 nghìn đồng." },
+    { q: "Có 5 bạn bắt tay nhau, mỗi bạn bắt tay với tất cả những bạn còn lại đúng 1 lần. Có bao nhiêu cái bắt tay?", ansVal: 10, ansDisp: "10 — Số cái bắt tay là 5 × 4 : 2 = 10 cái." },
+    { q: "Nếu hôm nay là thứ Tư, 10 ngày nữa sẽ là thứ mấy? (Nhập số: 2=Thứ 2, 3=Thứ 3, 4=Thứ 4, 5=Thứ 5, 6=Thứ 6, 7=Thứ 7, 8=Chủ nhật)", ansVal: 6, ansDisp: "6 (Thứ Sáu) — 10 ngày = 1 tuần (7 ngày) + 3 ngày; từ Thứ Tư đếm thêm 3 ngày là Thứ Sáu." },
+    { q: "Một con ốc sên leo lên cột cao 10m. Ban ngày leo 4m, ban đêm tụt 2m. Hỏi sau mấy ngày nó chạm đỉnh?", ansVal: 4, ansDisp: "4 — Sau 3 ngày đêm nó lên được 3 × 2 = 6m; sang ngày thứ 4 leo thêm 4m là chạm đỉnh 10m." },
+    { q: "Tìm số còn thiếu: 81, 27, 9, 3, ?", ansVal: 1, ansDisp: "1 — Mỗi số đứng sau bằng số đứng trước chia cho 3 (3 : 3 = 1)." }
+  ];
+
+  for (const item of staticLogic) {
+    const key = item.q.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      bank.push({
+        id: bank.length + 1,
+        subject: "Test tư duy",
+        type: "math",
+        question: `[Tư duy] ${item.q}`,
+        answerValue: item.ansVal,
+        answerDisplay: item.ansDisp
+      });
+    }
+  }
+
+  for (let i = 1; i <= 60; i++) {
+    const start = 2 + (i % 15);
+    const step = 2 + (i % 6);
+    const n1 = start;
+    const n2 = n1 + step;
+    const n3 = n2 + step;
+    const n4 = n3 + step;
+    const ans = n4 + step;
+    const qText = `[Tư duy • Dãy số #${i}] Số tiếp theo của dãy ${n1}, ${n2}, ${n3}, ${n4} là bao nhiêu?`;
+    const key = qText.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      bank.push({
+        id: bank.length + 1,
+        subject: "Test tư duy",
+        type: "math",
+        question: qText,
+        answerValue: ans,
+        answerDisplay: `${ans} — Quy luật cộng thêm ${step}: ${n4} + ${step} = ${ans}.`
+      });
+    }
+  }
+
+  for (let j = 1; j <= 40; j++) {
+    const base = 2 + (j % 5);
+    const a = base;
+    const b = base * 2;
+    const c = base * 4;
+    const ans = base * 8;
+    const qText = `[Tư duy • Quy luật nhân #${j}] Tìm số tiếp theo: ${a}, ${b}, ${c}, ?`;
+    const key = qText.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      bank.push({
+        id: bank.length + 1,
+        subject: "Test tư duy",
+        type: "math",
+        question: qText,
+        answerValue: ans,
+        answerDisplay: `${ans} — Mỗi số gấp đôi số trước đó: ${c} × 2 = ${ans}.`
+      });
+    }
+  }
+
+  return bank;
+}
+
+const LOGIC_BANK = buildLogicQuestions();
+
 // ==================== CHẤM ĐIỂM (AI + DỰ PHÒNG, SAI = 0 ĐIỂM) ====================
 
 function fallbackGrade(item, userAnswer) {
@@ -229,7 +313,7 @@ function fallbackGrade(item, userAnswer) {
       return {
         score: 10,
         isCorrect: true,
-        feedback: "Chính xác! Bạn đã tính đúng đáp án của bài toán.",
+        feedback: "Chính xác! Bạn đã suy luận và tính đúng kết quả.",
         correctedAnswer: item.answerDisplay
       };
     }
@@ -286,7 +370,7 @@ async function gradeWithAI(item, userAnswer) {
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${GROQ_API_KEY}`,
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CLBAI-Pixel/2.1",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CLBAI-Pixel/2.2",
         "Accept": "application/json"
       },
       body: JSON.stringify({
@@ -322,8 +406,8 @@ async function gradeWithAI(item, userAnswer) {
   }
 }
 
-function getSortedLeaderboard() {
-  return Array.from(LEADERBOARD.values())
+function sortBoard(mapObj) {
+  return Array.from(mapObj.values())
     .sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt)
     .slice(0, 15);
 }
@@ -335,34 +419,33 @@ app.get("/api/health", (req, res) => {
 });
 
 app.get("/api/leaderboard", (req, res) => {
-  res.json({ leaderboard: getSortedLeaderboard() });
+  res.json({
+    solo: sortBoard(SOLO_LEADERBOARD),
+    logic: sortBoard(LOGIC_LEADERBOARD)
+  });
 });
 
 app.post("/api/leaderboard", (req, res) => {
   const name = String(req.body?.name || "").trim().slice(0, 24);
-  const mode = String(req.body?.mode || "solo").trim().slice(0, 24);
+  const category = String(req.body?.category || "solo").trim().toLowerCase();
   const score = Number(req.body?.score);
   if (!name || Number.isNaN(score)) {
     return res.status(400).json({ error: "Thiếu tên hoặc điểm." });
   }
   const cleanScore = Math.max(0, Math.min(9999, Math.round(score)));
   const key = name.toLowerCase();
-  const prev = LEADERBOARD.get(key);
-  LEADERBOARD.set(key, {
+  const targetMap = category === "logic" ? LOGIC_LEADERBOARD : SOLO_LEADERBOARD;
+  const prev = targetMap.get(key);
+
+  targetMap.set(key, {
     name,
     score: prev ? Math.max(prev.score, cleanScore) : cleanScore,
-    mode,
     updatedAt: Date.now()
   });
-  res.json({ leaderboard: getSortedLeaderboard() });
-});
 
-app.get("/api/campaign", (req, res) => {
   res.json({
-    totalRounds: 20,
-    questionsPerRound: 10,
-    totalBankSize: QUESTION_BANK_1000.length,
-    rounds: CAMPAIGN_20_ROUNDS.map((r) => ({ round: r.round, count: r.questions.length }))
+    solo: sortBoard(SOLO_LEADERBOARD),
+    logic: sortBoard(LOGIC_LEADERBOARD)
   });
 });
 
@@ -373,6 +456,35 @@ app.get("/api/campaign/:round", (req, res) => {
     return res.status(404).json({ error: "Không tìm thấy vòng chơi." });
   }
   res.json({ round: found.round, questions: found.questions });
+});
+
+// Đề thi 100 câu ngẫu nhiên, mức dễ - trung bình (tier <= 12), thời gian 15 phút (900s)
+app.get("/api/exam/100", (req, res) => {
+  const moderatePool = QUESTION_BANK_1000.filter((q) => (q.tier || 1) <= 12);
+  const pool = moderatePool.length >= 100 ? moderatePool : QUESTION_BANK_1000;
+  const picked = [];
+  const used = new Set();
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+
+  for (const item of shuffled) {
+    const k = item.question.trim().toLowerCase();
+    if (!used.has(k)) {
+      used.add(k);
+      picked.push(item);
+      if (picked.length === 100) break;
+    }
+  }
+
+  res.json({
+    durationSec: 900,
+    questions: picked
+  });
+});
+
+// Bộ câu hỏi Test tư duy
+app.get("/api/logic/questions", (req, res) => {
+  const shuffled = [...LOGIC_BANK].sort(() => Math.random() - 0.5).slice(0, 15);
+  res.json({ questions: shuffled });
 });
 
 app.post("/api/solo/matchmake", (req, res) => {
@@ -496,7 +608,7 @@ app.post("/api/grade", async (req, res) => {
   return res.json(fallbackGrade(item, userAnswer));
 });
 
-// ==================== GIAO DIỆN PIXEL / RETRO + CHƠI ĐƠN 20 VÒNG + SOLO 90s ====================
+// ==================== GIAO DIỆN PIXEL / RETRO ====================
 
 app.get("/", (req, res) => {
   res.send(`<!DOCTYPE html>
@@ -519,12 +631,7 @@ app.get("/", (req, res) => {
       overflow-x: hidden;
     }
 
-    .pixel-scene {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-    }
+    .pixel-scene { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
     .cloud {
       position: absolute;
       width: 110px;
@@ -537,38 +644,10 @@ app.get("/", (req, res) => {
     .cloud.c1 { top: 64px; left: 18%; }
     .cloud.c2 { top: 120px; right: 16%; }
 
-    .sunflower {
-      position: fixed;
-      right: 42px;
-      bottom: 112px;
-      width: 28px;
-      height: 92px;
-      z-index: 1;
-      pointer-events: none;
-    }
-    .sunflower .stem {
-      position: absolute;
-      left: 11px;
-      top: 26px;
-      width: 6px;
-      height: 66px;
-      background: #15803d;
-    }
-    .sunflower .head {
-      position: relative;
-      width: 28px;
-      height: 28px;
-      background: #facc15;
-      border: 3px solid #b45309;
-    }
-    .sunflower .core {
-      position: absolute;
-      left: 7px;
-      top: 7px;
-      width: 14px;
-      height: 14px;
-      background: #451a03;
-    }
+    .sunflower { position: fixed; right: 42px; bottom: 112px; width: 28px; height: 92px; z-index: 1; pointer-events: none; }
+    .sunflower .stem { position: absolute; left: 11px; top: 26px; width: 6px; height: 66px; background: #15803d; }
+    .sunflower .head { position: relative; width: 28px; height: 28px; background: #facc15; border: 3px solid #b45309; }
+    .sunflower .core { position: absolute; left: 7px; top: 7px; width: 14px; height: 14px; background: #451a03; }
 
     .bush {
       position: fixed;
@@ -593,11 +672,7 @@ app.get("/", (req, res) => {
       gap: 20px;
       z-index: 20;
     }
-    .icon-btn-wrap {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-    }
+    .icon-btn-wrap { position: relative; display: inline-flex; align-items: center; }
     .pixel-icon-btn {
       width: 64px;
       height: 64px;
@@ -636,17 +711,14 @@ app.get("/", (req, res) => {
       pointer-events: none;
       box-shadow: 0 6px 16px rgba(0,0,0,0.35);
     }
-    .icon-btn-wrap:hover .tooltip-text {
-      visibility: visible;
-      opacity: 1;
-    }
+    .icon-btn-wrap:hover .tooltip-text { visibility: visible; opacity: 1; }
 
     .home-center {
       position: relative;
       z-index: 10;
-      max-width: 640px;
+      max-width: 660px;
       margin: 0 auto;
-      padding-top: 95px;
+      padding-top: 85px;
       text-align: center;
     }
     .game-logo {
@@ -655,7 +727,7 @@ app.get("/", (req, res) => {
       letter-spacing: 8px;
       color: #4a1c08;
       text-shadow: 4px 4px 0 #fde68a, 7px 7px 0 rgba(59, 30, 10, 0.35);
-      margin: 0 0 14px;
+      margin: 0 0 12px;
     }
     .name-row {
       display: inline-flex;
@@ -665,7 +737,7 @@ app.get("/", (req, res) => {
       border: 3px solid #3b1e0a;
       padding: 8px 12px;
       border-radius: 10px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
       box-shadow: 0 4px 0 #3b1e0a;
     }
     .name-row input {
@@ -680,9 +752,9 @@ app.get("/", (req, res) => {
     }
     .start-btn {
       display: inline-block;
-      min-width: 250px;
-      padding: 16px 36px;
-      font-size: 26px;
+      min-width: 240px;
+      padding: 15px 34px;
+      font-size: 25px;
       font-weight: 900;
       color: #1f130a;
       background: #f97316;
@@ -694,6 +766,26 @@ app.get("/", (req, res) => {
     }
     .start-btn:hover { background: #fb923c; }
     .start-btn:active { transform: translateY(3px); }
+
+    .sub-actions {
+      margin-top: 14px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .mode-pill-btn {
+      padding: 10px 18px;
+      border: 3px solid #1f130a;
+      border-radius: 8px;
+      background: #fffbeb;
+      color: #1f130a;
+      font-weight: 800;
+      font-size: 14px;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #1f130a;
+    }
+    .mode-pill-btn:hover { background: #fef08a; }
 
     .game-card {
       position: relative;
@@ -715,9 +807,7 @@ app.get("/", (req, res) => {
       gap: 10px;
       margin: 16px 0;
     }
-    @media (max-width: 560px) {
-      .rounds-grid { grid-template-columns: repeat(4, 1fr); }
-    }
+    @media (max-width: 560px) { .rounds-grid { grid-template-columns: repeat(4, 1fr); } }
     .round-btn {
       padding: 12px 8px;
       border: 3px solid #1f130a;
@@ -727,20 +817,9 @@ app.get("/", (req, res) => {
       cursor: pointer;
       box-shadow: 0 4px 0 #1f130a;
     }
-    .round-btn.silver {
-      background: #cbd5e1;
-      color: #334155;
-      cursor: not-allowed;
-      opacity: 0.9;
-    }
-    .round-btn.yellow {
-      background: #facc15;
-      color: #1f130a;
-    }
-    .round-btn.green {
-      background: #22c55e;
-      color: #052e16;
-    }
+    .round-btn.silver { background: #cbd5e1; color: #334155; cursor: not-allowed; opacity: 0.9; }
+    .round-btn.yellow { background: #facc15; color: #1f130a; }
+    .round-btn.green { background: #22c55e; color: #052e16; }
 
     textarea.ans-box {
       width: 100%;
@@ -777,6 +856,7 @@ app.get("/", (req, res) => {
     .fb-box.ok { background: #dcfce7; }
     .fb-box.bad { background: #fee2e2; }
 
+    /* Slide / Modal Bảng xếp hạng 2 tab */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -784,23 +864,47 @@ app.get("/", (req, res) => {
       z-index: 50;
       display: flex;
       align-items: center;
-      justify-content: center;
-      padding: 16px;
+      justify-content: flex-end;
     }
-    .modal-box {
+    .slide-panel {
       width: 100%;
-      max-width: 480px;
+      max-width: 470px;
+      height: 100vh;
       background: #fffbeb;
-      border: 4px solid #3b1e0a;
-      border-radius: 14px;
-      padding: 20px;
-      box-shadow: 0 8px 0 #3b1e0a;
+      border-left: 4px solid #3b1e0a;
+      padding: 22px;
+      box-shadow: -10px 0 30px rgba(0,0,0,0.45);
       color: #1f130a;
+      overflow-y: auto;
+      animation: slideInRight 0.22s ease-out;
+    }
+    @keyframes slideInRight {
+      from { transform: translateX(100%); }
+      to { transform: translateX(0); }
+    }
+    .lb-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 12px 0 16px;
+    }
+    .lb-tab-btn {
+      padding: 10px 8px;
+      border: 3px solid #1f130a;
+      border-radius: 8px;
+      background: #e2e8f0;
+      color: #1f130a;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .lb-tab-btn.active {
+      background: #facc15;
     }
     .lb-row {
       display: flex;
       justify-content: space-between;
-      padding: 8px 12px;
+      padding: 9px 12px;
       background: #fff;
       border: 2px solid #d6d3d1;
       border-radius: 8px;
@@ -820,7 +924,7 @@ app.get("/", (req, res) => {
     <div class="stem"></div>
   </div>
 
-  <!-- Chỉ hiển thị khi KHÔNG ở trong phiên làm bài / solo -->
+  <!-- Chỉ hiển thị khi KHÔNG ở trong phiên thi / vòng / solo / test tư duy -->
   <div id="sideControls" class="side-controls">
     <div class="icon-btn-wrap">
       <button type="button" class="pixel-icon-btn" onclick="openLeaderboard()" aria-label="Bảng xếp hạng">🏆</button>
@@ -841,10 +945,14 @@ app.get("/", (req, res) => {
     </div>
     <br />
     <button type="button" class="start-btn" onclick="openCampaignLobby()">Start</button>
+    <div class="sub-actions">
+      <button type="button" class="mode-pill-btn" onclick="startExam100()">📝 Thi (100 câu • 15 phút)</button>
+      <button type="button" class="mode-pill-btn" onclick="startLogicTest()">🧠 test tư duy</button>
+    </div>
     <div id="homeMsg" style="margin-top:12px;font-weight:800;color:#4a1c08;"></div>
   </div>
 
-  <!-- Danh sách 20 vòng (không có bảng xếp hạng) -->
+  <!-- Danh sách 20 vòng chơi đơn -->
   <div id="campaignLobby" class="game-card hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <h2 style="margin:0;">Chơi Đơn — 20 Vòng (Mỗi Vòng 10 Câu, Dễ → Khó)</h2>
@@ -856,7 +964,7 @@ app.get("/", (req, res) => {
     <div id="roundsGrid" class="rounds-grid"></div>
   </div>
 
-  <!-- Đang làm bài vòng thi hoặc Solo: ẩn mọi nút ngoài, chỉ giữ nút thoát -->
+  <!-- Màn hình làm bài (Vòng chơi đơn / Thi 100 câu 15 phút / Solo 90s / Test tư duy) -->
   <div id="playScreen" class="game-card hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
       <b id="modeHeader">Đang làm bài...</b>
@@ -883,13 +991,19 @@ app.get("/", (req, res) => {
     </div>
   </div>
 
-  <!-- Modal Bảng xếp hạng online -->
-  <div id="lbModal" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="margin:0;">🏆 Bảng Xếp Hạng Online</h3>
+  <!-- Slide Bảng xếp hạng với 2 nút: solo cao nhất & điểm test tư duy cao nhất -->
+  <div id="lbModal" class="modal-backdrop hidden" onclick="handleBackdropClick(event)">
+    <div class="slide-panel" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;">🏆 Bảng Xếp Hạng</h3>
         <button type="button" class="act-btn gray" onclick="closeLeaderboard()">Đóng</button>
       </div>
+
+      <div class="lb-tabs">
+        <button id="tabSoloBtn" type="button" class="lb-tab-btn active" onclick="switchLbTab('solo')">solo cao nhất</button>
+        <button id="tabLogicBtn" type="button" class="lb-tab-btn" onclick="switchLbTab('logic')">điểm test tư duy cao nhất</button>
+      </div>
+
       <div id="lbContainer">Đang tải...</div>
     </div>
   </div>
@@ -903,7 +1017,7 @@ app.get("/", (req, res) => {
 
     let completedRounds = new Set(JSON.parse(localStorage.getItem(COMPLETED_KEY) || "[]"));
     let isInSession = false;
-    let mode = "campaign"; // "campaign" | "solo"
+    let mode = "campaign"; // "campaign" | "solo" | "exam" | "logic"
     let currentRound = 1;
     let questions = [];
     let qIdx = 0;
@@ -916,6 +1030,9 @@ app.get("/", (req, res) => {
     let remainingSec = 90;
     let countdownTimer = null;
     let soloPollTimer = null;
+
+    let lbData = { solo: [], logic: [] };
+    let activeLbTab = "solo";
 
     function syncOutsideControlsVisibility() {
       const sideEl = document.getElementById("sideControls");
@@ -939,7 +1056,7 @@ app.get("/", (req, res) => {
       document.getElementById("playScreen").classList.add("hidden");
     }
 
-    function clearSoloTimers() {
+    function clearAllTimers() {
       if (countdownTimer) clearInterval(countdownTimer);
       if (soloPollTimer) clearInterval(soloPollTimer);
       countdownTimer = null;
@@ -948,7 +1065,7 @@ app.get("/", (req, res) => {
 
     function backToHome() {
       if (isInSession) return;
-      clearSoloTimers();
+      clearAllTimers();
       hideAllScreens();
       syncOutsideControlsVisibility();
       document.getElementById("homeScreen").classList.remove("hidden");
@@ -958,7 +1075,7 @@ app.get("/", (req, res) => {
       if (!isInSession) return;
       const leavingMode = mode;
       isInSession = false;
-      clearSoloTimers();
+      clearAllTimers();
       matchId = null;
       playerId = null;
       answeredCurrent = false;
@@ -999,15 +1116,12 @@ app.get("/", (req, res) => {
 
         if (completedRounds.has(r)) {
           btn.classList.add("green");
-          btn.title = "Đã hoàn thành (Màu xanh)";
           btn.onclick = () => startCampaignRound(r);
         } else if (r === activeRound) {
           btn.classList.add("yellow");
-          btn.title = "Vòng đang làm (Màu vàng)";
           btn.onclick = () => startCampaignRound(r);
         } else {
           btn.classList.add("silver");
-          btn.title = "Hoàn thành vòng trước để mở (Màu bạc)";
           btn.disabled = true;
         }
         grid.appendChild(btn);
@@ -1017,7 +1131,7 @@ app.get("/", (req, res) => {
     function openCampaignLobby() {
       if (isInSession) return;
       getPlayerName();
-      clearSoloTimers();
+      clearAllTimers();
       hideAllScreens();
       syncOutsideControlsVisibility();
       renderRoundsGrid();
@@ -1046,10 +1160,66 @@ app.get("/", (req, res) => {
       renderQuestion();
     }
 
+    async function startExam100() {
+      if (isInSession) return;
+      getPlayerName();
+      clearAllTimers();
+      mode = "exam";
+      qIdx = 0;
+      score = 0;
+      isInSession = true;
+
+      const res = await fetch("/api/exam/100");
+      const data = await res.json();
+      questions = data.questions || [];
+      remainingSec = data.durationSec || 900;
+
+      hideAllScreens();
+      syncOutsideControlsVisibility();
+      document.getElementById("playScreen").classList.remove("hidden");
+      document.getElementById("timerBadge").classList.remove("hidden");
+      document.getElementById("vsScoreBar").classList.add("hidden");
+      document.getElementById("exitSessionBtn").textContent = "Thoát thi";
+      document.getElementById("modeHeader").textContent = "Thi 100 câu (15 phút) — " + getPlayerName();
+      updateTimerText();
+      renderQuestion();
+
+      countdownTimer = setInterval(() => {
+        remainingSec--;
+        updateTimerText();
+        if (remainingSec <= 0) {
+          finishExamSession();
+        }
+      }, 1000);
+    }
+
+    async function startLogicTest() {
+      if (isInSession) return;
+      getPlayerName();
+      clearAllTimers();
+      mode = "logic";
+      qIdx = 0;
+      score = 0;
+      isInSession = true;
+
+      const res = await fetch("/api/logic/questions");
+      const data = await res.json();
+      questions = data.questions || [];
+
+      hideAllScreens();
+      syncOutsideControlsVisibility();
+      document.getElementById("playScreen").classList.remove("hidden");
+      document.getElementById("timerBadge").classList.add("hidden");
+      document.getElementById("vsScoreBar").classList.add("hidden");
+      document.getElementById("exitSessionBtn").textContent = "Thoát test";
+      document.getElementById("modeHeader").textContent = "test tư duy — " + getPlayerName();
+      renderQuestion();
+    }
+
     async function startSoloMatch() {
       if (isInSession) return;
       const name = getPlayerName();
-      clearSoloTimers();
+      clearAllTimers();
       document.getElementById("homeMsg").textContent = "Đang ghép trận ngẫu nhiên 1 phút 30 giây...";
 
       const res = await fetch("/api/solo/matchmake", {
@@ -1213,7 +1383,7 @@ app.get("/", (req, res) => {
       document.getElementById("fbCorr").textContent = corr || "";
     }
 
-    function nextStep() {
+    async function nextStep() {
       if (!isInSession || !answeredCurrent) return;
       qIdx++;
       if (qIdx < questions.length) {
@@ -1224,16 +1394,37 @@ app.get("/", (req, res) => {
         isInSession = false;
         alert("Hoàn thành Vòng " + currentRound + "! Điểm vòng này: " + score + " / " + (questions.length * 10));
         openCampaignLobby();
+      } else if (mode === "exam") {
+        finishExamSession();
+      } else if (mode === "logic") {
+        isInSession = false;
+        try {
+          await fetch("/api/leaderboard", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: getPlayerName(), category: "logic", score })
+          });
+        } catch (_) {}
+        alert("Hoàn thành test tư duy! Điểm của bạn: " + score + " / " + (questions.length * 10));
+        backToHome();
       } else {
         qIdx = 0;
         renderQuestion();
       }
     }
 
+    async function finishExamSession() {
+      if (!isInSession && !countdownTimer) return;
+      isInSession = false;
+      clearAllTimers();
+      alert("Kết thúc bài thi 100 câu! Tổng điểm của bạn: " + score + " / " + (questions.length * 10));
+      backToHome();
+    }
+
     async function finishSoloMatch(finalMatch) {
       if (!isInSession && !countdownTimer && !soloPollTimer) return;
       isInSession = false;
-      clearSoloTimers();
+      clearAllTimers();
       let myScore = score;
       let oppName = "Đối thủ";
       let oppScore = 0;
@@ -1256,7 +1447,7 @@ app.get("/", (req, res) => {
         await fetch("/api/leaderboard", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: getPlayerName(), score: myScore, mode: "Solo 90s" })
+          body: JSON.stringify({ name: getPlayerName(), category: "solo", score: myScore })
         });
       } catch (_) {}
 
@@ -1264,29 +1455,52 @@ app.get("/", (req, res) => {
       backToHome();
     }
 
+    function renderLeaderboardList() {
+      const box = document.getElementById("lbContainer");
+      const rows = activeLbTab === "logic" ? (lbData.logic || []) : (lbData.solo || []);
+      if (!rows.length) {
+        box.textContent = activeLbTab === "logic"
+          ? "Chưa có điểm test tư duy nào được ghi nhận."
+          : "Chưa có điểm solo nào được ghi nhận.";
+        return;
+      }
+      box.innerHTML = rows.map((r, i) =>
+        '<div class="lb-row"><span>#' + (i + 1) + ' ' + r.name + '</span><span>' + r.score + ' điểm</span></div>'
+      ).join("");
+    }
+
+    function switchLbTab(tab) {
+      activeLbTab = tab;
+      document.getElementById("tabSoloBtn").classList.toggle("active", tab === "solo");
+      document.getElementById("tabLogicBtn").classList.toggle("active", tab === "logic");
+      renderLeaderboardList();
+    }
+
     async function openLeaderboard() {
       if (isInSession) return;
       document.getElementById("lbModal").classList.remove("hidden");
-      const box = document.getElementById("lbContainer");
-      box.textContent = "Đang tải bảng xếp hạng...";
+      document.getElementById("lbContainer").textContent = "Đang tải bảng xếp hạng...";
       try {
         const res = await fetch("/api/leaderboard");
         const data = await res.json();
-        const rows = data.leaderboard || [];
-        if (!rows.length) {
-          box.textContent = "Chưa có dữ liệu xếp hạng. Hãy đấu Solo 90 giây để ghi điểm!";
-          return;
-        }
-        box.innerHTML = rows.map((r, i) =>
-          '<div class="lb-row"><span>#' + (i + 1) + ' ' + r.name + '</span><span>' + r.score + ' điểm</span></div>'
-        ).join("");
+        lbData = {
+          solo: data.solo || [],
+          logic: data.logic || []
+        };
+        renderLeaderboardList();
       } catch (_) {
-        box.textContent = "Không tải được bảng xếp hạng.";
+        document.getElementById("lbContainer").textContent = "Không tải được bảng xếp hạng.";
       }
     }
 
     function closeLeaderboard() {
       document.getElementById("lbModal").classList.add("hidden");
+    }
+
+    function handleBackdropClick(e) {
+      if (e.target && e.target.id === "lbModal") {
+        closeLeaderboard();
+      }
     }
   </script>
 </body>
@@ -1295,5 +1509,5 @@ app.get("/", (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log("Server running on port", PORT, "| Bank size:", QUESTION_BANK_1000.length);
+  console.log("Server running on port", PORT, "| Bank size:", QUESTION_BANK_1000.length, "| Logic bank:", LOGIC_BANK.length);
 });
