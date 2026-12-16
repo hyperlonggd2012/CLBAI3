@@ -98,7 +98,6 @@ const BASE_TOPICS = {
 };
 
 function createMathAt(id, tier) {
-  // tier: 1..20 (càng cao càng khó)
   if (tier <= 5) {
     const a = 2 + (id % 5);
     const x = ((id * 3) % 11) + 1;
@@ -167,7 +166,6 @@ function build1000Questions() {
 
   while (result.length < 1000 && guard < 6000) {
     guard++;
-    // Chia độ khó từ vòng 1 (dễ) -> vòng 20 (khó)
     const tier = Math.min(20, Math.floor(result.length / 50) + 1);
     const diffLabel = tier <= 5 ? "Dễ" : tier <= 12 ? "Trung bình" : tier <= 17 ? "Khá" : "Khó";
 
@@ -203,7 +201,6 @@ function build1000Questions() {
 }
 
 const QUESTION_BANK_1000 = build1000Questions();
-// 20 vòng đầu (200 câu) sắp xếp từ dễ -> khó cho chế độ chơi đơn
 const CAMPAIGN_20_ROUNDS = Array.from({ length: 20 }, (_, rIdx) => {
   const start = rIdx * 10;
   return {
@@ -289,7 +286,7 @@ async function gradeWithAI(item, userAnswer) {
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${GROQ_API_KEY}`,
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CLBAI-Pixel/2.0",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CLBAI-Pixel/2.1",
         "Accept": "application/json"
       },
       body: JSON.stringify({
@@ -382,7 +379,6 @@ app.post("/api/solo/matchmake", (req, res) => {
   const playerName = String(req.body?.name || "Người chơi").trim().slice(0, 24) || "Người chơi";
   const playerId = crypto.randomUUID();
 
-  // Ghép với người chơi thật đang chờ nếu có
   const partnerIdx = WAITING_QUEUE.findIndex((w) => w.playerId !== playerId);
   if (partnerIdx !== -1) {
     const partner = WAITING_QUEUE.splice(partnerIdx, 1)[0];
@@ -403,7 +399,6 @@ app.post("/api/solo/matchmake", (req, res) => {
     return res.json({ status: "matched", matchId, playerId, match });
   }
 
-  // Tạo trận chờ (nếu không có người khác vào sau 3 giây sẽ tự ghép đối thủ ngẫu nhiên)
   const matchId = crypto.randomUUID();
   const shuffled = [...QUESTION_BANK_1000].sort(() => Math.random() - 0.5).slice(0, 30);
   const botNames = ["MinhKhôi_2K", "LanAnh_9A", "QuốcBảo_THCS", "ThảoVy_Pro", "TuấnKiệt_8B"];
@@ -448,7 +443,6 @@ app.post("/api/solo/submit", async (req, res) => {
     match.players[playerId].score += gained;
   }
 
-  // Đối thủ ngẫu nhiên cũng ghi điểm theo thời gian trôi qua
   if (match.players.bot && match.isBotMatch) {
     const expectedBotScore = Math.min(90, Math.floor(elapsedSec / 6) * 10);
     if (expectedBotScore > match.players.bot.score) {
@@ -525,7 +519,6 @@ app.get("/", (req, res) => {
       overflow-x: hidden;
     }
 
-    /* Trang trí mây & hoa pixel ở màn hình chính */
     .pixel-scene {
       position: fixed;
       inset: 0;
@@ -591,7 +584,6 @@ app.get("/", (req, res) => {
       pointer-events: none;
     }
 
-    /* Nút Cúp & VS góc trái có tooltip khi hover */
     .side-controls {
       position: fixed;
       left: 24px;
@@ -649,7 +641,6 @@ app.get("/", (req, res) => {
       opacity: 1;
     }
 
-    /* Màn hình chính trung tâm */
     .home-center {
       position: relative;
       z-index: 10;
@@ -704,7 +695,6 @@ app.get("/", (req, res) => {
     .start-btn:hover { background: #fb923c; }
     .start-btn:active { transform: translateY(3px); }
 
-    /* Hộp chơi game / 20 vòng / solo */
     .game-card {
       position: relative;
       z-index: 15;
@@ -719,7 +709,6 @@ app.get("/", (req, res) => {
     }
     .hidden { display: none !important; }
 
-    /* Lưới 20 vòng với 3 trạng thái màu: bạc / vàng / xanh */
     .rounds-grid {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
@@ -776,6 +765,7 @@ app.get("/", (req, res) => {
     .act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .act-btn.green { background: #16a34a; }
     .act-btn.gray { background: #e2e8f0; color: #1f130a; }
+    .act-btn.exit-round { background: #dc2626; color: #fff; }
 
     .fb-box {
       margin-top: 14px;
@@ -787,7 +777,6 @@ app.get("/", (req, res) => {
     .fb-box.ok { background: #dcfce7; }
     .fb-box.bad { background: #fee2e2; }
 
-    /* Modal Bảng xếp hạng */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -831,8 +820,8 @@ app.get("/", (req, res) => {
     <div class="stem"></div>
   </div>
 
-  <!-- Nút Cúp & VS bên trái -->
-  <div class="side-controls">
+  <!-- Chỉ hiển thị khi KHÔNG ở trong phiên làm bài / solo -->
+  <div id="sideControls" class="side-controls">
     <div class="icon-btn-wrap">
       <button type="button" class="pixel-icon-btn" onclick="openLeaderboard()" aria-label="Bảng xếp hạng">🏆</button>
       <span class="tooltip-text">bảng xếp hạng</span>
@@ -855,7 +844,7 @@ app.get("/", (req, res) => {
     <div id="homeMsg" style="margin-top:12px;font-weight:800;color:#4a1c08;"></div>
   </div>
 
-  <!-- Chế độ chơi đơn 20 vòng (không có bảng xếp hạng) -->
+  <!-- Danh sách 20 vòng (không có bảng xếp hạng) -->
   <div id="campaignLobby" class="game-card hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <h2 style="margin:0;">Chơi Đơn — 20 Vòng (Mỗi Vòng 10 Câu, Dễ → Khó)</h2>
@@ -867,13 +856,13 @@ app.get("/", (req, res) => {
     <div id="roundsGrid" class="rounds-grid"></div>
   </div>
 
-  <!-- Đang làm câu hỏi (Chơi đơn hoặc Solo 90s) -->
+  <!-- Đang làm bài vòng thi hoặc Solo: ẩn mọi nút ngoài, chỉ giữ nút thoát -->
   <div id="playScreen" class="game-card hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-      <b id="modeHeader">Đang chơi...</b>
+      <b id="modeHeader">Đang làm bài...</b>
       <span id="timerBadge" class="hidden" style="background:#ef4444;color:#fff;padding:4px 10px;border-radius:6px;font-weight:800;">01:30</span>
       <span id="scoreHeader" style="font-weight:800;">Điểm: 0</span>
-      <button type="button" class="act-btn gray" onclick="backToHome()">Thoát</button>
+      <button id="exitSessionBtn" type="button" class="act-btn exit-round" onclick="exitCurrentSession()">Thoát vòng</button>
     </div>
     <div id="vsScoreBar" class="hidden" style="margin-top:8px;padding:8px 12px;background:#fef3c7;border:2px solid #3b1e0a;border-radius:8px;font-weight:800;"></div>
 
@@ -913,6 +902,7 @@ app.get("/", (req, res) => {
     document.getElementById("playerName").value = playerName;
 
     let completedRounds = new Set(JSON.parse(localStorage.getItem(COMPLETED_KEY) || "[]"));
+    let isInSession = false;
     let mode = "campaign"; // "campaign" | "solo"
     let currentRound = 1;
     let questions = [];
@@ -921,12 +911,20 @@ app.get("/", (req, res) => {
     let answeredCurrent = false;
     let submitting = false;
 
-    // Solo state
     let matchId = null;
     let playerId = null;
     let remainingSec = 90;
     let countdownTimer = null;
     let soloPollTimer = null;
+
+    function syncOutsideControlsVisibility() {
+      const sideEl = document.getElementById("sideControls");
+      if (isInSession) {
+        sideEl.classList.add("hidden");
+      } else {
+        sideEl.classList.remove("hidden");
+      }
+    }
 
     function getPlayerName() {
       const val = document.getElementById("playerName").value.trim() || "Người chơi";
@@ -949,9 +947,31 @@ app.get("/", (req, res) => {
     }
 
     function backToHome() {
+      if (isInSession) return;
       clearSoloTimers();
       hideAllScreens();
+      syncOutsideControlsVisibility();
       document.getElementById("homeScreen").classList.remove("hidden");
+    }
+
+    function exitCurrentSession() {
+      if (!isInSession) return;
+      const leavingMode = mode;
+      isInSession = false;
+      clearSoloTimers();
+      matchId = null;
+      playerId = null;
+      answeredCurrent = false;
+      submitting = false;
+      hideAllScreens();
+      syncOutsideControlsVisibility();
+
+      if (leavingMode === "campaign") {
+        renderRoundsGrid();
+        document.getElementById("campaignLobby").classList.remove("hidden");
+      } else {
+        document.getElementById("homeScreen").classList.remove("hidden");
+      }
     }
 
     function getHighestUnlockedRound() {
@@ -995,32 +1015,39 @@ app.get("/", (req, res) => {
     }
 
     function openCampaignLobby() {
+      if (isInSession) return;
       getPlayerName();
       clearSoloTimers();
       hideAllScreens();
+      syncOutsideControlsVisibility();
       renderRoundsGrid();
       document.getElementById("campaignLobby").classList.remove("hidden");
     }
 
     async function startCampaignRound(r) {
+      if (isInSession) return;
       mode = "campaign";
       currentRound = r;
       qIdx = 0;
       score = 0;
+      isInSession = true;
 
       const res = await fetch("/api/campaign/" + r);
       const data = await res.json();
       questions = data.questions || [];
 
       hideAllScreens();
+      syncOutsideControlsVisibility();
       document.getElementById("playScreen").classList.remove("hidden");
       document.getElementById("timerBadge").classList.add("hidden");
       document.getElementById("vsScoreBar").classList.add("hidden");
+      document.getElementById("exitSessionBtn").textContent = "Thoát vòng";
       document.getElementById("modeHeader").textContent = "Chơi đơn — Vòng " + r + "/20 (" + getPlayerName() + ")";
       renderQuestion();
     }
 
     async function startSoloMatch() {
+      if (isInSession) return;
       const name = getPlayerName();
       clearSoloTimers();
       document.getElementById("homeMsg").textContent = "Đang ghép trận ngẫu nhiên 1 phút 30 giây...";
@@ -1039,6 +1066,7 @@ app.get("/", (req, res) => {
       }
 
       mode = "solo";
+      isInSession = true;
       matchId = data.matchId;
       playerId = data.playerId;
       questions = data.match.questions || [];
@@ -1047,9 +1075,11 @@ app.get("/", (req, res) => {
       remainingSec = data.match.durationSec || 90;
 
       hideAllScreens();
+      syncOutsideControlsVisibility();
       document.getElementById("playScreen").classList.remove("hidden");
       document.getElementById("timerBadge").classList.remove("hidden");
       document.getElementById("vsScoreBar").classList.remove("hidden");
+      document.getElementById("exitSessionBtn").textContent = "Thoát trận";
       document.getElementById("modeHeader").textContent = "SOLO 1v1 — 1 phút 30 giây";
       updateSoloScoreboard(data.match);
       updateTimerText();
@@ -1064,7 +1094,7 @@ app.get("/", (req, res) => {
       }, 1000);
 
       soloPollTimer = setInterval(async () => {
-        if (!matchId) return;
+        if (!isInSession || !matchId) return;
         const stRes = await fetch("/api/solo/status/" + matchId);
         if (stRes.ok) {
           const stData = await stRes.json();
@@ -1115,7 +1145,7 @@ app.get("/", (req, res) => {
     }
 
     async function submitAnswer() {
-      if (answeredCurrent || submitting) return;
+      if (!isInSession || answeredCurrent || submitting) return;
       const ansEl = document.getElementById("ansInput");
       const userAnswer = ansEl.value.trim();
       document.getElementById("playErr").textContent = "";
@@ -1184,13 +1214,14 @@ app.get("/", (req, res) => {
     }
 
     function nextStep() {
-      if (!answeredCurrent) return;
+      if (!isInSession || !answeredCurrent) return;
       qIdx++;
       if (qIdx < questions.length) {
         renderQuestion();
       } else if (mode === "campaign") {
         completedRounds.add(currentRound);
         localStorage.setItem(COMPLETED_KEY, JSON.stringify(Array.from(completedRounds)));
+        isInSession = false;
         alert("Hoàn thành Vòng " + currentRound + "! Điểm vòng này: " + score + " / " + (questions.length * 10));
         openCampaignLobby();
       } else {
@@ -1200,6 +1231,8 @@ app.get("/", (req, res) => {
     }
 
     async function finishSoloMatch(finalMatch) {
+      if (!isInSession && !countdownTimer && !soloPollTimer) return;
+      isInSession = false;
       clearSoloTimers();
       let myScore = score;
       let oppName = "Đối thủ";
@@ -1232,6 +1265,7 @@ app.get("/", (req, res) => {
     }
 
     async function openLeaderboard() {
+      if (isInSession) return;
       document.getElementById("lbModal").classList.remove("hidden");
       const box = document.getElementById("lbContainer");
       box.textContent = "Đang tải bảng xếp hạng...";
