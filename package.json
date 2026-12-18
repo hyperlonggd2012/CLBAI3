@@ -1,6 +1,6 @@
 {
-  "name": "clbai-quiz-full-subjects-ai",
-  "version": "1.2.0",
+  "name": "nexus-quiz-ai",
+  "version": "1.0.0",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
