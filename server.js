@@ -42,7 +42,7 @@ loadLeaderboardFromDisk();
 const WAITING_QUEUE = [];
 const SOLO_MATCHES = new Map();
 
-// ==================== NGÂN HÀNG ~1000 CÂU HỎI ĐA MÔN CẤP 2 (DỄ -> KHÓ) ====================
+// ==================== NGÂN HÀNG ~1000 CÂU HỎI ĐA MÔN CẤP 2 ====================
 
 const BASE_TOPICS = {
   "Ngữ văn": [
@@ -320,7 +320,7 @@ function buildLogicQuestions() {
 
 const LOGIC_BANK = buildLogicQuestions();
 
-// ==================== CHẤM ĐIỂM & GIA SƯ AI ====================
+// ==================== CHẤM ĐIỂM, GIA SƯ AI & CHATBOT ====================
 
 function fallbackGrade(item, userAnswer) {
   const raw = String(userAnswer || "").trim();
@@ -382,7 +382,7 @@ async function callGroqJSON(systemPrompt, userPrompt) {
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${GROQ_API_KEY}`,
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NexusQuizAI/4.0",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NexusQuizAI/5.0",
         "Accept": "application/json"
       },
       body: JSON.stringify({
@@ -467,6 +467,38 @@ async function askTutorAI(item, userAnswer) {
     return String(parsed.hint).trim();
   }
   return fallbackTutorHint(item, userAnswer);
+}
+
+function fallbackChatbotReply(message) {
+  const m = String(message || "").toLowerCase();
+  if (m.includes("công thức") || m.includes("toán") || m.includes("lý") || m.includes("hóa") || m.includes("sinh")) {
+    return "Bạn có thể mở mục **📚 Công thức & BTH** ở thanh trên cùng để xem nhanh công thức Toán, Hóa, Lý, Sinh, Công nghệ và Bảng tuần hoàn. Cần giải thích công thức nào cụ thể thì nhắn tên công thức cho mình nhé!";
+  }
+  if (m.includes("nhạc") || m.includes("âm lượng") || m.includes("hình nền") || m.includes("cài đặt")) {
+    return "Bạn bấm **🎵 Nhạc nền** để chỉnh bài nhạc và âm lượng, hoặc bấm **⚙️ Cài đặt** để đổi 10 hình nền, sáng/tối và ngôn ngữ nhé.";
+  }
+  if (m.includes("solo") || m.includes("thi") || m.includes("tư duy")) {
+    return "Bạn có thể chơi 20 vòng từ Dễ đến Khó, thi 100 câu trong 15 phút, test tư duy logic hoặc đấu Solo 90 giây. Khi đang làm bài, các nút điều hướng ngoài sẽ ẩn để tránh bấm nhầm.";
+  }
+  return "Mình là trợ lý học tập của NEXUS QUIZ AI! Bạn cần hỗ trợ công thức, giải thích kiến thức cấp 2 hay hướng dẫn tính năng nào cứ hỏi mình nhé.";
+}
+
+async function askChatbotAI(message) {
+  const prompt = [
+    "Bạn là chatbot trợ lý học tập thân thiện cho học sinh cấp 2 (THCS) trên web NEXUS QUIZ AI.",
+    "Trả lời ngắn gọn, rõ ràng, dễ hiểu bằng tiếng Việt (hoặc theo ngôn ngữ người dùng hỏi).",
+    "Trả về DUY NHẤT JSON hợp lệ: {\"reply\": \"<câu trả lời>\"}",
+    `Câu hỏi của người dùng: ${message}`
+  ].join("\n");
+
+  const parsed = await callGroqJSON(
+    "Bạn là trợ lý học tập THCS hữu ích, giải thích rõ ràng và ngắn gọn.",
+    prompt
+  );
+  if (parsed && parsed.reply) {
+    return String(parsed.reply).trim();
+  }
+  return fallbackChatbotReply(message);
 }
 
 function sortBoard(mapObj) {
@@ -568,6 +600,15 @@ app.post("/api/ai/hint", async (req, res) => {
   }
   const hint = await askTutorAI(item, userAnswer);
   res.json({ hint });
+});
+
+app.post("/api/chatbot", async (req, res) => {
+  const message = String(req.body?.message || "").trim();
+  if (!message) {
+    return res.status(400).json({ error: "Vui lòng nhập nội dung chat." });
+  }
+  const reply = await askChatbotAI(message);
+  res.json({ reply });
 });
 
 app.post("/api/solo/matchmake", (req, res) => {
@@ -691,7 +732,7 @@ app.post("/api/grade", async (req, res) => {
   return res.json(fallbackGrade(item, userAnswer));
 });
 
-// ==================== GIAO DIỆN XANH TỐI + HIỆU ỨNG NHẤN + SÁNG / TỐI ====================
+// ==================== GIAO DIỆN XANH TỐI + CÔNG THỨC + BTH + NHẠC NỀN + CÀI ĐẶT + CHATBOT ====================
 
 app.get("/", (req, res) => {
   res.send(`<!DOCTYPE html>
@@ -708,9 +749,9 @@ app.get("/", (req, res) => {
       --bg-grad: radial-gradient(circle at 12% 14%, #0f4c5c 0%, transparent 45%),
                  radial-gradient(circle at 88% 18%, #0c3559 0%, transparent 46%),
                  linear-gradient(150deg, #040a12 0%, #071424 52%, #051924 100%);
-      --card-bg: rgba(10, 24, 42, 0.8);
+      --card-bg: rgba(10, 24, 42, 0.82);
       --card-solid: #0c1d33;
-      --surface-2: rgba(15, 36, 62, 0.88);
+      --surface-2: rgba(15, 36, 62, 0.9);
       --border: rgba(56, 189, 248, 0.22);
       --border-strong: rgba(45, 212, 191, 0.52);
       --text-main: #f0f9ff;
@@ -728,9 +769,9 @@ app.get("/", (req, res) => {
       --bg-grad: radial-gradient(circle at 15% 10%, #ccfbf1 0%, transparent 45%),
                  radial-gradient(circle at 85% 15%, #bae6fd 0%, transparent 45%),
                  linear-gradient(145deg, #f0fdfa 0%, #e0f2fe 52%, #ecfdf5 100%);
-      --card-bg: rgba(255, 255, 255, 0.86);
+      --card-bg: rgba(255, 255, 255, 0.88);
       --card-solid: #ffffff;
-      --surface-2: rgba(240, 253, 250, 0.94);
+      --surface-2: rgba(240, 253, 250, 0.95);
       --border: rgba(13, 148, 136, 0.24);
       --border-strong: rgba(13, 148, 136, 0.52);
       --text-main: #0f172a;
@@ -751,7 +792,7 @@ app.get("/", (req, res) => {
       font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
       background: var(--bg-grad);
       color: var(--text-main);
-      transition: background 0.35s ease, color 0.25s ease;
+      transition: background 0.4s ease, color 0.25s ease;
       overflow-x: hidden;
     }
 
@@ -771,7 +812,7 @@ app.get("/", (req, res) => {
       to { transform: translate(22px, -18px) scale(1.08); }
     }
 
-    /* Hiệu ứng nhấn (Press + Shine + Ripple) cho mọi nút */
+    /* Hiệu ứng nhấn (Press + Shine + Ripple) */
     .pressable {
       position: relative;
       overflow: hidden;
@@ -800,7 +841,6 @@ app.get("/", (req, res) => {
     @keyframes rippleAnim {
       to { transform: scale(3.6); opacity: 0; }
     }
-
     @keyframes fadeSlideUp {
       from { opacity: 0; transform: translateY(12px); }
       to { opacity: 1; transform: translateY(0); }
@@ -811,13 +851,13 @@ app.get("/", (req, res) => {
     .top-bar {
       position: relative;
       z-index: 25;
-      max-width: 1120px;
+      max-width: 1180px;
       margin: 0 auto;
-      padding: 18px 20px 0;
+      padding: 16px 20px 0;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .brand-chip {
@@ -839,12 +879,12 @@ app.get("/", (req, res) => {
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       box-shadow: 0 0 12px var(--accent);
     }
-    .top-tools { display: flex; align-items: center; gap: 10px; }
+    .top-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .tool-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--card-bg);
@@ -852,7 +892,7 @@ app.get("/", (req, res) => {
       backdrop-filter: blur(14px);
       font-family: inherit;
       font-weight: 700;
-      font-size: 13px;
+      font-size: 12.5px;
       cursor: pointer;
     }
     .tool-pill:hover { border-color: var(--border-strong); transform: translateY(-1px); }
@@ -928,15 +968,15 @@ app.get("/", (req, res) => {
     .home-wrap {
       position: relative;
       z-index: 10;
-      max-width: 900px;
-      margin: 22px auto 44px;
+      max-width: 920px;
+      margin: 20px auto 48px;
       padding: 0 18px;
     }
     .hero-card {
       background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 28px;
-      padding: 34px 26px;
+      padding: 32px 24px;
       backdrop-filter: blur(20px);
       box-shadow: var(--shadow);
       text-align: center;
@@ -950,12 +990,11 @@ app.get("/", (req, res) => {
       color: var(--accent);
       font-size: 12px;
       font-weight: 800;
-      letter-spacing: 0.5px;
       margin-bottom: 12px;
     }
     .hero-title {
       margin: 0;
-      font-size: clamp(32px, 5.8vw, 54px);
+      font-size: clamp(32px, 5.8vw, 52px);
       font-weight: 900;
       letter-spacing: -1px;
       background: linear-gradient(135deg, #34d399 0%, #38bdf8 55%, #818cf8 100%);
@@ -969,7 +1008,7 @@ app.get("/", (req, res) => {
     }
     .hero-sub {
       margin: 10px auto 20px;
-      max-width: 560px;
+      max-width: 580px;
       color: var(--text-muted);
       font-size: 14.5px;
       line-height: 1.55;
@@ -1039,7 +1078,7 @@ app.get("/", (req, res) => {
       justify-content: center;
       gap: 10px;
       min-width: 250px;
-      padding: 16px 36px;
+      padding: 15px 34px;
       border-radius: 18px;
       border: none;
       background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);
@@ -1050,10 +1089,7 @@ app.get("/", (req, res) => {
       cursor: pointer;
       box-shadow: 0 12px 30px var(--accent-glow);
     }
-    .start-cta:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 16px 36px rgba(6, 182, 212, 0.45);
-    }
+    .start-cta:hover { transform: translateY(-2px); }
 
     .mode-grid {
       display: grid;
@@ -1075,25 +1111,10 @@ app.get("/", (req, res) => {
       flex-direction: column;
       gap: 6px;
     }
-    .mode-card-btn:hover {
-      border-color: var(--accent);
-      transform: translateY(-3px);
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
-    }
-    .mode-card-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-weight: 800;
-      font-size: 14.5px;
-    }
-    .mode-card-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      line-height: 1.4;
-    }
+    .mode-card-btn:hover { border-color: var(--accent); transform: translateY(-3px); }
+    .mode-card-top { display: flex; align-items: center; justify-content: space-between; font-weight: 800; font-size: 14.5px; }
+    .mode-card-desc { font-size: 12px; color: var(--text-muted); line-height: 1.4; }
 
-    /* Luyện nhanh theo môn */
     .subject-strip {
       margin-top: 18px;
       padding-top: 16px;
@@ -1101,18 +1122,14 @@ app.get("/", (req, res) => {
       text-align: left;
     }
     .subject-title {
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 800;
       color: var(--text-muted);
       margin-bottom: 10px;
       text-transform: uppercase;
       letter-spacing: 0.4px;
     }
-    .subject-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
+    .subject-chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .sub-chip-btn {
       padding: 7px 13px;
       border-radius: 999px;
@@ -1124,17 +1141,13 @@ app.get("/", (req, res) => {
       font-weight: 700;
       cursor: pointer;
     }
-    .sub-chip-btn:hover {
-      border-color: var(--accent-2);
-      color: var(--accent-2);
-      transform: translateY(-1px);
-    }
+    .sub-chip-btn:hover { border-color: var(--accent-2); color: var(--accent-2); transform: translateY(-1px); }
 
-    /* Card màn hình chơi & 20 vòng */
+    /* Panel chơi & 20 vòng */
     .panel-card {
       position: relative;
       z-index: 15;
-      max-width: 880px;
+      max-width: 900px;
       margin: 22px auto 44px;
       padding: 26px;
       border-radius: 26px;
@@ -1161,24 +1174,9 @@ app.get("/", (req, res) => {
       font-size: 14px;
       cursor: pointer;
     }
-    .round-btn.silver {
-      background: rgba(148, 163, 184, 0.14);
-      color: var(--text-muted);
-      cursor: not-allowed;
-      opacity: 0.65;
-    }
-    .round-btn.yellow {
-      background: linear-gradient(135deg, #f59e0b, #fbbf24);
-      color: #1c1917;
-      border: none;
-      box-shadow: 0 6px 18px rgba(245, 158, 11, 0.35);
-    }
-    .round-btn.green {
-      background: linear-gradient(135deg, #10b981, #059669);
-      color: #ffffff;
-      border: none;
-      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3);
-    }
+    .round-btn.silver { background: rgba(148, 163, 184, 0.14); color: var(--text-muted); cursor: not-allowed; opacity: 0.65; }
+    .round-btn.yellow { background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #1c1917; border: none; }
+    .round-btn.green { background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; border: none; }
 
     .session-header {
       display: flex;
@@ -1197,31 +1195,11 @@ app.get("/", (req, res) => {
       background: var(--surface-2);
       border: 1px solid var(--border);
     }
-    .badge-pill.timer {
-      background: rgba(244, 63, 94, 0.18);
-      border-color: rgba(244, 63, 94, 0.45);
-      color: #fb7185;
-    }
-    .badge-pill.streak {
-      background: rgba(245, 158, 11, 0.18);
-      border-color: rgba(245, 158, 11, 0.45);
-      color: #fbbf24;
-    }
+    .badge-pill.timer { background: rgba(244, 63, 94, 0.18); border-color: rgba(244, 63, 94, 0.45); color: #fb7185; }
+    .badge-pill.streak { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; }
 
-    .q-progress-bar {
-      width: 100%;
-      height: 6px;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.18);
-      margin: 14px 0 8px;
-      overflow: hidden;
-    }
-    .q-progress-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, var(--accent), var(--accent-2));
-      transition: width 0.25s ease;
-    }
+    .q-progress-bar { width: 100%; height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); margin: 14px 0 8px; overflow: hidden; }
+    .q-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 0.25s ease; }
 
     .q-box {
       margin: 12px 0 16px;
@@ -1232,9 +1210,7 @@ app.get("/", (req, res) => {
       font-size: 18px;
       font-weight: 700;
       line-height: 1.55;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
-
     .ai-hint-box {
       margin-bottom: 14px;
       padding: 12px 15px;
@@ -1258,44 +1234,25 @@ app.get("/", (req, res) => {
       outline: none;
       resize: vertical;
     }
-    textarea.ans-box:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-glow);
-    }
+    textarea.ans-box:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
 
-    .btn-row {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-top: 12px;
-    }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
     .act-btn {
-      padding: 11px 19px;
+      padding: 10px 18px;
       border-radius: 12px;
       border: 1px solid var(--border);
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       color: #04131c;
       font-family: inherit;
       font-weight: 800;
-      font-size: 14px;
+      font-size: 13.5px;
       cursor: pointer;
     }
     .act-btn:hover { transform: translateY(-1px); }
     .act-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-    .act-btn.secondary {
-      background: var(--surface-2);
-      color: var(--text-main);
-    }
-    .act-btn.ai-btn {
-      background: rgba(6, 182, 212, 0.16);
-      border-color: rgba(6, 182, 212, 0.5);
-      color: var(--accent-2);
-    }
-    .act-btn.exit-round {
-      background: rgba(244, 63, 94, 0.16);
-      border-color: rgba(244, 63, 94, 0.5);
-      color: #fb7185;
-    }
+    .act-btn.secondary { background: var(--surface-2); color: var(--text-main); }
+    .act-btn.ai-btn { background: rgba(6, 182, 212, 0.16); border-color: rgba(6, 182, 212, 0.5); color: var(--accent-2); }
+    .act-btn.exit-round { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.5); color: #fb7185; }
     html[data-theme="light"] .act-btn.exit-round { color: #be123c; }
 
     .fb-box {
@@ -1305,16 +1262,10 @@ app.get("/", (req, res) => {
       border: 1px solid var(--border);
       background: var(--surface-2);
     }
-    .fb-box.ok {
-      border-color: rgba(16, 185, 129, 0.55);
-      background: rgba(16, 185, 129, 0.12);
-    }
-    .fb-box.bad {
-      border-color: rgba(244, 63, 94, 0.55);
-      background: rgba(244, 63, 94, 0.12);
-    }
+    .fb-box.ok { border-color: rgba(16, 185, 129, 0.55); background: rgba(16, 185, 129, 0.12); }
+    .fb-box.bad { border-color: rgba(244, 63, 94, 0.55); background: rgba(244, 63, 94, 0.12); }
 
-    /* Slide Bảng xếp hạng */
+    /* Slide Drawer (Bảng xếp hạng / Nhạc nền / Cài đặt) */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -1326,7 +1277,7 @@ app.get("/", (req, res) => {
     }
     .slide-panel {
       width: 100%;
-      max-width: 460px;
+      max-width: 480px;
       height: 100vh;
       background: var(--card-solid);
       border-left: 1px solid var(--border-strong);
@@ -1339,14 +1290,35 @@ app.get("/", (req, res) => {
       from { transform: translateX(100%); }
       to { transform: translateX(0); }
     }
-    .lb-tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin: 16px 0;
+
+    /* Modal lớn cho Công thức & Bảng tuần hoàn */
+    .center-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.76);
+      backdrop-filter: blur(6px);
+      z-index: 65;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
     }
-    .lb-tab-btn {
-      padding: 11px 10px;
+    .large-modal-card {
+      width: 100%;
+      max-width: 980px;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: var(--card-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 24px;
+      padding: 24px;
+      box-shadow: var(--shadow);
+      animation: fadeSlideUp 0.22s ease;
+    }
+
+    .tab-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+    .tab-btn {
+      padding: 9px 14px;
       border-radius: 12px;
       border: 1px solid var(--border);
       background: var(--surface-2);
@@ -1356,11 +1328,49 @@ app.get("/", (req, res) => {
       font-size: 13px;
       cursor: pointer;
     }
-    .lb-tab-btn.active {
+    .tab-btn.active {
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       color: #03151e;
       border-color: transparent;
     }
+
+    .formula-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .formula-item {
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .formula-name { font-weight: 800; font-size: 14px; color: var(--accent-2); margin-bottom: 6px; }
+    .formula-expr { font-weight: 800; font-size: 15px; margin-bottom: 4px; }
+    .formula-note { font-size: 12px; color: var(--text-muted); line-height: 1.4; }
+
+    /* Bảng tuần hoàn thu gọn chuẩn hóa học */
+    .pt-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .pt-cell {
+      padding: 8px 6px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      text-align: center;
+      cursor: pointer;
+      font-family: inherit;
+      color: var(--text-main);
+    }
+    .pt-cell:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .pt-num { font-size: 10px; color: var(--text-muted); font-weight: 700; }
+    .pt-sym { font-size: 17px; font-weight: 900; color: var(--accent); margin: 1px 0; }
+    .pt-name { font-size: 10.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
     .lb-row {
       display: flex;
       justify-content: space-between;
@@ -1373,6 +1383,116 @@ app.get("/", (req, res) => {
       font-weight: 700;
       font-size: 14px;
     }
+
+    .wallpaper-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .wp-btn {
+      padding: 11px 12px;
+      border-radius: 14px;
+      border: 2px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-main);
+      font-family: inherit;
+      font-weight: 800;
+      font-size: 12.5px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .wp-btn.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+
+    /* Cửa sổ Chatbot nhỏ nổi góc phải dưới */
+    .chat-fab {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 55;
+      padding: 12px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #03151e;
+      font-family: inherit;
+      font-weight: 900;
+      font-size: 14px;
+      cursor: pointer;
+      box-shadow: 0 12px 30px var(--accent-glow);
+    }
+    .chat-window {
+      position: fixed;
+      right: 22px;
+      bottom: 78px;
+      width: 340px;
+      max-width: calc(100vw - 32px);
+      height: 430px;
+      z-index: 62;
+      background: var(--card-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: fadeSlideUp 0.2s ease;
+    }
+    .chat-head {
+      padding: 12px 15px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 800;
+      font-size: 13.5px;
+    }
+    .chat-messages {
+      flex: 1;
+      padding: 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .chat-msg {
+      padding: 9px 12px;
+      border-radius: 14px;
+      font-size: 13px;
+      line-height: 1.45;
+      max-width: 86%;
+      word-break: break-word;
+    }
+    .chat-msg.bot {
+      align-self: flex-start;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .chat-msg.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #03151e;
+      font-weight: 700;
+    }
+    .chat-input-bar {
+      padding: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      background: var(--surface-2);
+    }
+    .chat-input-bar input {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
   </style>
 </head>
 <body>
@@ -1383,15 +1503,17 @@ app.get("/", (req, res) => {
   <div class="top-bar">
     <div class="brand-chip">
       <span class="brand-dot"></span>
-      <span>NEXUS QUIZ AI • THCS</span>
+      <span id="brandLabel">NEXUS QUIZ AI • THCS</span>
     </div>
     <div class="top-tools">
-      <button id="soundToggleBtn" type="button" class="tool-pill pressable" onclick="toggleSound()">🔊 Âm thanh: Bật</button>
-      <button id="themeToggleBtn" type="button" class="tool-pill pressable" onclick="toggleTheme()">🌙 Giao diện: Tối</button>
+      <button type="button" class="tool-pill pressable" onclick="openFormulaModal('math')">📚 Công thức & BTH</button>
+      <button type="button" class="tool-pill pressable" onclick="openMusicSlide()">🎵 Nhạc nền</button>
+      <button type="button" class="tool-pill pressable" onclick="openSettingsSlide()">⚙️ Cài đặt</button>
+      <button id="themeToggleBtn" type="button" class="tool-pill pressable" onclick="toggleTheme()">🌙 Tối</button>
     </div>
   </div>
 
-  <!-- Nút nổi ngoài: Ẩn hoàn toàn khi đang làm bài -->
+  <!-- Nút nổi bên trái (ẩn khi đang làm bài) -->
   <div id="sideControls" class="side-controls">
     <div class="icon-btn-wrap">
       <button type="button" class="float-btn pressable" onclick="openLeaderboard()" aria-label="Bảng xếp hạng">🏆</button>
@@ -1406,15 +1528,15 @@ app.get("/", (req, res) => {
   <!-- Màn hình chính -->
   <div id="homeScreen" class="home-wrap anim-enter">
     <div class="hero-card">
-      <span class="hero-badge">AI Gia Sư • 1000+ Câu Hỏi • Đấu Trực Tuyến</span>
-      <h1 class="hero-title">ĐẤU TRƯỜNG TRI THỨC</h1>
-      <p class="hero-sub">
-        Chinh phục 20 vòng từ Dễ đến Khó, thi 100 câu trong 15 phút, test tư duy logic, đấu Solo 1v1 và nhận gợi ý trực tiếp từ Gia Sư AI.
+      <span class="hero-badge" id="heroBadgeText">AI Gia Sư • Công Thức & BTH • 1000+ Câu Hỏi</span>
+      <h1 class="hero-title" id="heroTitleText">ĐẤU TRƯỜNG TRI THỨC</h1>
+      <p class="hero-sub" id="heroSubText">
+        Chinh phục 20 vòng từ Dễ đến Khó, thi 100 câu trong 15 phút, test tư duy logic, đấu Solo 1v1 và tra cứu công thức / bảng tuần hoàn mọi lúc.
       </p>
 
       <div class="profile-strip">
         <div class="name-input-row">
-          <label for="playerName">Tên thí sinh:</label>
+          <label for="playerName" id="nameLabelText">Tên thí sinh:</label>
           <input id="playerName" type="text" maxlength="24" placeholder="Nhập tên hiển thị..." />
         </div>
         <div class="xp-meta">
@@ -1428,7 +1550,7 @@ app.get("/", (req, res) => {
 
       <button type="button" class="start-cta pressable" onclick="openCampaignLobby()">
         <span>▶</span>
-        <span>Start — Vào 20 Vòng</span>
+        <span id="startBtnText">Start — Vào 20 Vòng</span>
       </button>
 
       <div class="mode-grid">
@@ -1530,19 +1652,109 @@ app.get("/", (req, res) => {
   </div>
 
   <!-- Slide Bảng xếp hạng với 2 nút -->
-  <div id="lbModal" class="modal-backdrop hidden" onclick="handleBackdropClick(event)">
+  <div id="lbModal" class="modal-backdrop hidden" onclick="closeSlideByBackdrop(event, 'lbModal')">
     <div class="slide-panel" onclick="event.stopPropagation()">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <h3 style="margin:0;font-size:20px;">🏆 Bảng Xếp Hạng</h3>
-        <button type="button" class="act-btn secondary pressable" onclick="closeLeaderboard()">Đóng</button>
+        <button type="button" class="act-btn secondary pressable" onclick="closeSlide('lbModal')">Đóng</button>
       </div>
-
-      <div class="lb-tabs">
-        <button id="tabSoloBtn" type="button" class="lb-tab-btn pressable active" onclick="switchLbTab('solo')">solo cao nhất</button>
-        <button id="tabLogicBtn" type="button" class="lb-tab-btn pressable" onclick="switchLbTab('logic')">điểm test tư duy cao nhất</button>
+      <div class="tab-strip" style="display:grid;grid-template-columns:1fr 1fr;">
+        <button id="tabSoloBtn" type="button" class="tab-btn pressable active" onclick="switchLbTab('solo')">solo cao nhất</button>
+        <button id="tabLogicBtn" type="button" class="tab-btn pressable" onclick="switchLbTab('logic')">điểm test tư duy cao nhất</button>
       </div>
-
       <div id="lbContainer">Đang tải...</div>
+    </div>
+  </div>
+
+  <!-- Slide riêng điều chỉnh Nhạc nền & Âm lượng -->
+  <div id="musicSlide" class="modal-backdrop hidden" onclick="closeSlideByBackdrop(event, 'musicSlide')">
+    <div class="slide-panel" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;font-size:20px;">🎵 Nhạc Nền & Âm Lượng</h3>
+        <button type="button" class="act-btn secondary pressable" onclick="closeSlide('musicSlide')">Đóng</button>
+      </div>
+
+      <div style="margin-top:18px;padding:16px;border-radius:16px;background:var(--surface-2);border:1px solid var(--border);">
+        <div style="display:flex;justify-content:space-between;font-weight:800;font-size:14px;margin-bottom:8px;">
+          <span>Âm lượng nhạc nền</span>
+          <span id="musicVolLabel" style="color:var(--accent);">40%</span>
+        </div>
+        <input id="musicVolSlider" type="range" min="0" max="100" value="40" style="width:100%;accent-color:var(--accent);cursor:pointer;" oninput="setMusicVolume(this.value)" />
+        <div class="btn-row" style="margin-top:14px;">
+          <button id="musicPlayToggleBtn" type="button" class="act-btn pressable" onclick="toggleBgmPlay()">▶ Bật nhạc nền</button>
+          <button id="sfxToggleInSlideBtn" type="button" class="act-btn secondary pressable" onclick="toggleSound()">🔊 Hiệu ứng phím: Bật</button>
+        </div>
+      </div>
+
+      <div class="subject-title" style="margin-top:20px;">Chọn bản nhạc nền</div>
+      <div id="musicTrackList" style="display:flex;flex-direction:column;gap:9px;"></div>
+    </div>
+  </div>
+
+  <!-- Slide Cài đặt: Background Music, 10 Hình nền, Sáng/Tối, Ngôn ngữ -->
+  <div id="settingsSlide" class="modal-backdrop hidden" onclick="closeSlideByBackdrop(event, 'settingsSlide')">
+    <div class="slide-panel" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;font-size:20px;">⚙️ Cài Đặt Hệ Thống</h3>
+        <button type="button" class="act-btn secondary pressable" onclick="closeSlide('settingsSlide')">Đóng</button>
+      </div>
+
+      <div style="margin-top:16px;padding:14px;border-radius:16px;background:var(--surface-2);border:1px solid var(--border);">
+        <div style="font-weight:800;font-size:14px;margin-bottom:8px;">1. Sáng / Tối & Ngôn ngữ</div>
+        <div class="btn-row">
+          <button type="button" class="act-btn secondary pressable" onclick="toggleTheme()">🌙 / ☀️ Đổi Sáng - Tối</button>
+          <button id="langToggleBtn" type="button" class="act-btn pressable" onclick="toggleLanguage()">🌐 Ngôn ngữ: Tiếng Việt</button>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;padding:14px;border-radius:16px;background:var(--surface-2);border:1px solid var(--border);">
+        <div style="font-weight:800;font-size:14px;margin-bottom:8px;">2. Background Music (Nhạc nền)</div>
+        <div class="btn-row">
+          <button type="button" class="act-btn pressable" onclick="openMusicSlide()">🎵 Mở trình chỉnh nhạc & âm lượng</button>
+        </div>
+      </div>
+
+      <div style="margin-top:16px;">
+        <div style="font-weight:800;font-size:14px;margin-bottom:6px;">3. Chọn 1 trong 10 hình nền</div>
+        <div id="wallpaperGrid" class="wallpaper-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Công thức Toán, Hóa, Lý, Sinh, Công nghệ & Bảng Tuần Hoàn -->
+  <div id="formulaModal" class="center-modal-backdrop hidden" onclick="closeFormulaByBackdrop(event)">
+    <div class="large-modal-card" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <h3 style="margin:0;font-size:20px;">📚 Sổ Tay Công Thức & Bảng Tuần Hoàn</h3>
+        <button type="button" class="act-btn secondary pressable" onclick="closeFormulaModal()">Đóng</button>
+      </div>
+
+      <div class="tab-strip">
+        <button id="ftab-math" type="button" class="tab-btn pressable active" onclick="switchFormulaTab('math')">📐 Toán học</button>
+        <button id="ftab-chem" type="button" class="tab-btn pressable" onclick="switchFormulaTab('chem')">🧪 Hóa học</button>
+        <button id="ftab-phy" type="button" class="tab-btn pressable" onclick="switchFormulaTab('phy')">⚡ Vật lý</button>
+        <button id="ftab-bio" type="button" class="tab-btn pressable" onclick="switchFormulaTab('bio')">🧬 Sinh học</button>
+        <button id="ftab-tech" type="button" class="tab-btn pressable" onclick="switchFormulaTab('tech')">🔧 Công nghệ</button>
+        <button id="ftab-periodic" type="button" class="tab-btn pressable" onclick="switchFormulaTab('periodic')">⚛️ Bảng tuần hoàn</button>
+      </div>
+
+      <div id="formulaContent"></div>
+    </div>
+  </div>
+
+  <!-- Nút mở Chatbot nhỏ & Khung cửa sổ Chatbot -->
+  <button id="chatFabBtn" type="button" class="chat-fab pressable" onclick="toggleChatWindow()">💬 Chat AI</button>
+  <div id="chatWindow" class="chat-window hidden">
+    <div class="chat-head">
+      <span>🤖 Trợ Lý Chat Học Tập</span>
+      <button type="button" class="act-btn secondary pressable" style="padding:4px 10px;font-size:12px;" onclick="toggleChatWindow()">✕</button>
+    </div>
+    <div id="chatMessages" class="chat-messages">
+      <div class="chat-msg bot">Xin chào! Mình có thể hỗ trợ giải thích công thức, ôn tập môn học hoặc hướng dẫn sử dụng các tính năng trên trang.</div>
+    </div>
+    <div class="chat-input-bar">
+      <input id="chatInput" type="text" placeholder="Hỏi trợ lý AI..." onkeydown="if(event.key==='Enter') sendChatMessage()" />
+      <button type="button" class="act-btn pressable" style="padding:8px 13px;font-size:12.5px;" onclick="sendChatMessage()">Gửi</button>
     </div>
   </div>
 
@@ -1552,6 +1764,10 @@ app.get("/", (req, res) => {
     const XP_KEY = "clbai_player_xp_v1";
     const THEME_KEY = "clbai_theme_v1";
     const SOUND_KEY = "clbai_sound_v1";
+    const LANG_KEY = "clbai_lang_v1";
+    const WP_KEY = "clbai_wallpaper_v1";
+    const BGM_TRACK_KEY = "clbai_bgm_track_v1";
+    const BGM_VOL_KEY = "clbai_bgm_vol_v1";
 
     let playerName = localStorage.getItem(NAME_KEY) || "Người chơi";
     document.getElementById("playerName").value = playerName;
@@ -1560,9 +1776,13 @@ app.get("/", (req, res) => {
     let totalXP = Number(localStorage.getItem(XP_KEY) || "0");
     let soundEnabled = localStorage.getItem(SOUND_KEY) !== "off";
     let currentTheme = localStorage.getItem(THEME_KEY) || "dark";
+    let currentLang = localStorage.getItem(LANG_KEY) || "vi";
+    let currentWp = Number(localStorage.getItem(WP_KEY) || "1");
+    let currentTrackIdx = Number(localStorage.getItem(BGM_TRACK_KEY) || "0");
+    let bgmVolume = Number(localStorage.getItem(BGM_VOL_KEY) || "40");
 
     let isInSession = false;
-    let mode = "campaign"; // "campaign" | "solo" | "exam" | "logic" | "subject"
+    let mode = "campaign";
     let currentRound = 1;
     let questions = [];
     let qIdx = 0;
@@ -1581,6 +1801,312 @@ app.get("/", (req, res) => {
 
     let lbData = { solo: [], logic: [] };
     let activeLbTab = "solo";
+    let activeFormulaTab = "math";
+
+    // ==================== 10 HÌNH NỀN ====================
+    const WALLPAPERS = [
+      { id: 1, name: "01. Xanh Biển Sâu", grad: "radial-gradient(circle at 12% 14%, #0f4c5c 0%, transparent 45%), linear-gradient(150deg, #040a12 0%, #071424 55%, #051924 100%)" },
+      { id: 2, name: "02. Ngọc Lục Bảo", grad: "radial-gradient(circle at 20% 20%, #065f46 0%, transparent 48%), linear-gradient(145deg, #03120e 0%, #06211a 60%, #041714 100%)" },
+      { id: 3, name: "03. Thiên Thanh Neon", grad: "radial-gradient(circle at 80% 15%, #0369a1 0%, transparent 46%), linear-gradient(150deg, #050d1a 0%, #091d36 55%, #061529 100%)" },
+      { id: 4, name: "04. Cực Quang Xanh Tím", grad: "radial-gradient(circle at 25% 15%, #115e59 0%, transparent 45%), radial-gradient(circle at 85% 25%, #3730a3 0%, transparent 45%), linear-gradient(150deg, #060918 0%, #0a1729 60%, #071321 100%)" },
+      { id: 5, name: "05. Rừng Thông Sương Mù", grad: "radial-gradient(circle at 15% 80%, #14532d 0%, transparent 45%), linear-gradient(145deg, #050f0a 0%, #0b2117 55%, #071711 100%)" },
+      { id: 6, name: "06. Đáy Đại Dương", grad: "radial-gradient(circle at 50% 10%, #0e7490 0%, transparent 50%), linear-gradient(160deg, #020c14 0%, #051d2b 60%, #03131d 100%)" },
+      { id: 7, name: "07. Bình Minh Bạc Hà", grad: "radial-gradient(circle at 15% 15%, #99f6e4 0%, transparent 45%), linear-gradient(145deg, #f0fdfa 0%, #ccfbf1 55%, #e0f2fe 100%)" },
+      { id: 8, name: "08. Bầu Trời Pha Lê", grad: "radial-gradient(circle at 85% 15%, #7dd3fc 0%, transparent 45%), linear-gradient(145deg, #f0f9ff 0%, #e0f2fe 55%, #f0fdfa 100%)" },
+      { id: 9, name: "09. Nắng Nhẹ Thảo Nguyên", grad: "radial-gradient(circle at 20% 20%, #a7f3d0 0%, transparent 45%), linear-gradient(145deg, #ecfdf5 0%, #d1fae5 55%, #f0f9ff 100%)" },
+      { id: 10, name: "10. Than Chì Tinh Tế", grad: "radial-gradient(circle at 80% 80%, #1e293b 0%, transparent 48%), linear-gradient(150deg, #090d16 0%, #111827 55%, #0b1120 100%)" }
+    ];
+
+    function applyWallpaper(wpId) {
+      const found = WALLPAPERS.find((w) => w.id === Number(wpId)) || WALLPAPERS[0];
+      currentWp = found.id;
+      localStorage.setItem(WP_KEY, String(currentWp));
+      document.body.style.background = found.grad;
+      renderWallpaperGrid();
+    }
+
+    function renderWallpaperGrid() {
+      const grid = document.getElementById("wallpaperGrid");
+      if (!grid) return;
+      grid.innerHTML = WALLPAPERS.map((w) =>
+        '<button type="button" class="wp-btn pressable ' + (w.id === currentWp ? "active" : "") + '" onclick="applyWallpaper(' + w.id + ')">' + w.name + '</button>'
+      ).join("");
+    }
+
+    // ==================== NHẠC NỀN SYNTH & ÂM LƯỢNG ====================
+    const BGM_TRACKS = [
+      { name: "Zen Focus (Nhẹ nhàng tập trung)", notes: [261.63, 329.63, 392.00, 523.25], tempoMs: 650, wave: "sine" },
+      { name: "Cyber Teal (Xanh tối hiện đại)", notes: [220.00, 277.18, 329.63, 440.00], tempoMs: 520, wave: "triangle" },
+      { name: "Night Study (Ôn bài đêm khuya)", notes: [196.00, 246.94, 293.66, 392.00], tempoMs: 720, wave: "sine" },
+      { name: "Morning Spark (Tươi sáng năng lượng)", notes: [293.66, 369.99, 440.00, 587.33], tempoMs: 460, wave: "triangle" }
+    ];
+
+    let bgmPlaying = false;
+    let bgmTimer = null;
+    let bgmNoteIdx = 0;
+
+    let audioCtx = null;
+    function ensureAudioCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      return audioCtx;
+    }
+
+    function playTone(freq, duration, type) {
+      if (!soundEnabled) return;
+      try {
+        const ctx = ensureAudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type || "sine";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + duration);
+      } catch (_) {}
+    }
+
+    function playBgmStep() {
+      if (!bgmPlaying || bgmVolume <= 0) return;
+      try {
+        const ctx = ensureAudioCtx();
+        const track = BGM_TRACKS[currentTrackIdx] || BGM_TRACKS[0];
+        const freq = track.notes[bgmNoteIdx % track.notes.length];
+        bgmNoteIdx++;
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = track.wave;
+        osc.frequency.value = freq;
+
+        const amp = (bgmVolume / 100) * 0.045;
+        gain.gain.setValueAtTime(Math.max(0.0005, amp), ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0005, ctx.currentTime + (track.tempoMs / 1000) * 0.85);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + (track.tempoMs / 1000) * 0.9);
+      } catch (_) {}
+    }
+
+    function startBgmLoop() {
+      stopBgmLoop();
+      const track = BGM_TRACKS[currentTrackIdx] || BGM_TRACKS[0];
+      playBgmStep();
+      bgmTimer = setInterval(playBgmStep, track.tempoMs);
+    }
+
+    function stopBgmLoop() {
+      if (bgmTimer) {
+        clearInterval(bgmTimer);
+        bgmTimer = null;
+      }
+    }
+
+    function toggleBgmPlay() {
+      bgmPlaying = !bgmPlaying;
+      if (bgmPlaying) startBgmLoop();
+      else stopBgmLoop();
+      renderMusicSlideUI();
+    }
+
+    function selectBgmTrack(idx) {
+      currentTrackIdx = idx;
+      localStorage.setItem(BGM_TRACK_KEY, String(idx));
+      bgmNoteIdx = 0;
+      if (!bgmPlaying) bgmPlaying = true;
+      startBgmLoop();
+      renderMusicSlideUI();
+    }
+
+    function setMusicVolume(val) {
+      bgmVolume = Math.max(0, Math.min(100, Number(val)));
+      localStorage.setItem(BGM_VOL_KEY, String(bgmVolume));
+      document.getElementById("musicVolLabel").textContent = bgmVolume + "%";
+    }
+
+    function renderMusicSlideUI() {
+      document.getElementById("musicVolSlider").value = String(bgmVolume);
+      document.getElementById("musicVolLabel").textContent = bgmVolume + "%";
+      document.getElementById("musicPlayToggleBtn").textContent = bgmPlaying ? "⏸ Tạm dừng nhạc" : "▶ Bật nhạc nền";
+      document.getElementById("sfxToggleInSlideBtn").textContent = soundEnabled ? "🔊 Hiệu ứng phím: Bật" : "🔇 Hiệu ứng phím: Tắt";
+
+      const listEl = document.getElementById("musicTrackList");
+      listEl.innerHTML = BGM_TRACKS.map((t, i) =>
+        '<button type="button" class="wp-btn pressable ' + (i === currentTrackIdx ? "active" : "") + '" onclick="selectBgmTrack(' + i + ')">🎶 ' + t.name + '</button>'
+      ).join("");
+    }
+
+    // ==================== CÔNG THỨC & BẢNG TUẦN HOÀN ====================
+    const FORMULAS = {
+      math: [
+        { name: "Hằng đẳng thức bình phương tổng", expr: "(a + b)² = a² + 2ab + b²", note: "Áp dụng khai triển hoặc rút gọn biểu thức đại số." },
+        { name: "Hằng đẳng thức hiệu hai bình phương", expr: "a² - b² = (a - b)(a + b)", note: "Dùng nhiều trong phân tích đa thức thành nhân tử." },
+        { name: "Định lí Pythagore", expr: "a² + b² = c²", note: "Trong tam giác vuông, bình phương cạnh huyền bằng tổng bình phương hai cạnh góc vuông." },
+        { name: "Diện tích hình tròn & chu vi", expr: "C = 2πR ; S = πR²", note: "R là bán kính đường tròn (π ≈ 3,14)." }
+      ],
+      chem: [
+        { name: "Số mol", expr: "n = m / M = V / 24,79 (ở 25°C, 1 bar)", note: "m: khối lượng (g), M: khối lượng mol (g/mol), V: thể tích khí (L)." },
+        { name: "Nồng độ mol (CM)", expr: "CM = n / V_dd", note: "Đơn vị mol/L (M); V_dd tính bằng lít." },
+        { name: "Nồng độ phần trăm (C%)", expr: "C% = (m_ct / m_dd) × 100%", note: "m_ct: khối lượng chất tan, m_dd: khối lượng dung dịch." },
+        { name: "Phản ứng trung hòa cơ bản", expr: "Axit + Bazơ → Muối + H₂O", note: "Ví dụ: HCl + NaOH → NaCl + H₂O." }
+      ],
+      phy: [
+        { name: "Vận tốc chuyển động đều", expr: "v = s / t", note: "v: vận tốc (m/s hoặc km/h), s: quãng đường, t: thời gian." },
+        { name: "Định luật Ôm cho đoạn mạch", expr: "I = U / R", note: "I: cường độ dòng điện (A), U: hiệu điện thế (V), R: điện trở (Ω)." },
+        { name: "Công suất điện", expr: "P = U × I = I² × R", note: "Đơn vị công suất là Watt (W)." },
+        { name: "Nhiệt lượng tỏa ra / thu vào", expr: "Q = m × c × Δt", note: "m: khối lượng (kg), c: nhiệt dung riêng (J/kg.K), Δt: độ tăng nhiệt độ." }
+      ],
+      bio: [
+        { name: "Quá trình quang hợp", expr: "6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂", note: "Diễn ra ở lục lạp nhờ ánh sáng và diệp lục." },
+        { name: "Hô hấp tế bào", expr: "C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O + Năng lượng", note: "Giải phóng năng lượng cung cấp cho hoạt động sống." },
+        { name: "Nguyên tắc bổ sung trên ADN", expr: "A liên kết T ; G liên kết X", note: "Giúp thông tin di truyền được sao chép chính xác." }
+      ],
+      tech: [
+        { name: "An toàn điện cơ bản", expr: "Ngắt nguồn trước khi thao tác • Không chạm tay ướt", note: "Luôn kiểm tra cách điện và dùng dụng cụ bảo hộ." },
+        { name: "Tỉ lệ bản vẽ kỹ thuật", expr: "Tỉ lệ = Kích thước trên bản vẽ / Kích thước thật", note: "Gồm tỉ lệ thu nhỏ, tỉ lệ nguyên hình (1:1) và tỉ lệ phóng to." },
+        { name: "Tiết kiệm điện gia đình", expr: "Tắt thiết bị khi không dùng • Ưu tiên nhãn năng lượng cao", note: "Giảm hóa đơn tiền điện và bảo vệ môi trường." }
+      ]
+    };
+
+    const PERIODIC_ELEMENTS = [
+      { z: 1, sym: "H", name: "Hiđro", mass: "1,008", group: "Phi kim" },
+      { z: 2, sym: "He", name: "Heli", mass: "4,003", group: "Khí hiếm" },
+      { z: 3, sym: "Li", name: "Liti", mass: "6,94", group: "Kim loại kiềm" },
+      { z: 4, sym: "Be", name: "Berili", mass: "9,012", group: "Kim loại kiềm thổ" },
+      { z: 5, sym: "B", name: "Bo", mass: "10,81", group: "Á kim" },
+      { z: 6, sym: "C", name: "Cacbon", mass: "12,01", group: "Phi kim" },
+      { z: 7, sym: "N", name: "Nitơ", mass: "14,01", group: "Phi kim" },
+      { z: 8, sym: "O", name: "Oxi", mass: "16,00", group: "Phi kim" },
+      { z: 9, sym: "F", name: "Flo", mass: "19,00", group: "Halogen" },
+      { z: 10, sym: "Ne", name: "Neon", mass: "20,18", group: "Khí hiếm" },
+      { z: 11, sym: "Na", name: "Natri", mass: "22,99", group: "Kim loại kiềm" },
+      { z: 12, sym: "Mg", name: "Magie", mass: "24,31", group: "Kim loại kiềm thổ" },
+      { z: 13, sym: "Al", name: "Nhôm", mass: "26,98", group: "Kim loại" },
+      { z: 14, sym: "Si", name: "Silic", mass: "28,09", group: "Á kim" },
+      { z: 15, sym: "P", name: "Photpho", mass: "30,97", group: "Phi kim" },
+      { z: 16, sym: "S", name: "Lưu huỳnh", mass: "32,06", group: "Phi kim" },
+      { z: 17, sym: "Cl", name: "Clo", mass: "35,45", group: "Halogen" },
+      { z: 18, sym: "Ar", name: "Argon", mass: "39,95", group: "Khí hiếm" },
+      { z: 19, sym: "K", name: "Kali", mass: "39,10", group: "Kim loại kiềm" },
+      { z: 20, sym: "Ca", name: "Canxi", mass: "40,08", group: "Kim loại kiềm thổ" },
+      { z: 26, sym: "Fe", name: "Sắt", mass: "55,85", group: "Kim loại chuyển tiếp" },
+      { z: 29, sym: "Cu", name: "Đồng", mass: "63,55", group: "Kim loại chuyển tiếp" },
+      { z: 30, sym: "Zn", name: "Kẽm", mass: "65,38", group: "Kim loại chuyển tiếp" },
+      { z: 47, sym: "Ag", name: "Bạc", mass: "107,87", group: "Kim loại chuyển tiếp" },
+      { z: 79, sym: "Au", name: "Vàng", mass: "196,97", group: "Kim loại chuyển tiếp" }
+    ];
+
+    function inspectElement(z) {
+      const el = PERIODIC_ELEMENTS.find((x) => x.z === z);
+      const box = document.getElementById("elementDetailBox");
+      if (!el || !box) return;
+      box.innerHTML = "<b>" + el.sym + " — " + el.name + "</b> (Số hiệu Z = " + el.z + ") • Khối lượng nguyên tử: <b>" + el.mass + "</b> • Nhóm: <b>" + el.group + "</b>";
+    }
+
+    function renderFormulaContent() {
+      const box = document.getElementById("formulaContent");
+      if (activeFormulaTab === "periodic") {
+        const first = PERIODIC_ELEMENTS[0];
+        box.innerHTML =
+          '<div id="elementDetailBox" class="ai-hint-box"><b>' + first.sym + ' — ' + first.name + '</b> (Số hiệu Z = ' + first.z + ') • Khối lượng nguyên tử: <b>' + first.mass + '</b> • Nhóm: <b>' + first.group + '</b></div>' +
+          '<div class="pt-grid">' +
+          PERIODIC_ELEMENTS.map((e) =>
+            '<button type="button" class="pt-cell pressable" onclick="inspectElement(' + e.z + ')">' +
+              '<div class="pt-num">' + e.z + '</div>' +
+              '<div class="pt-sym">' + e.sym + '</div>' +
+              '<div class="pt-name">' + e.name + '</div>' +
+            '</button>'
+          ).join("") +
+          '</div>';
+        return;
+      }
+
+      const items = FORMULAS[activeFormulaTab] || [];
+      box.innerHTML = '<div class="formula-grid">' +
+        items.map((f) =>
+          '<div class="formula-item">' +
+            '<div class="formula-name">' + f.name + '</div>' +
+            '<div class="formula-expr">' + f.expr + '</div>' +
+            '<div class="formula-note">' + f.note + '</div>' +
+          '</div>'
+        ).join("") +
+      '</div>';
+    }
+
+    function switchFormulaTab(tabKey) {
+      activeFormulaTab = tabKey;
+      ["math", "chem", "phy", "bio", "tech", "periodic"].forEach((k) => {
+        const btn = document.getElementById("ftab-" + k);
+        if (btn) btn.classList.toggle("active", k === tabKey);
+      });
+      renderFormulaContent();
+    }
+
+    function openFormulaModal(tabKey) {
+      if (tabKey) activeFormulaTab = tabKey;
+      switchFormulaTab(activeFormulaTab);
+      document.getElementById("formulaModal").classList.remove("hidden");
+    }
+
+    function closeFormulaModal() {
+      document.getElementById("formulaModal").classList.add("hidden");
+    }
+
+    function closeFormulaByBackdrop(e) {
+      if (e.target && e.target.id === "formulaModal") closeFormulaModal();
+    }
+
+    // ==================== THEME, SOUND & LANGUAGE ====================
+    function applyTheme(theme) {
+      currentTheme = theme === "light" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", currentTheme);
+      localStorage.setItem(THEME_KEY, currentTheme);
+      document.getElementById("themeToggleBtn").textContent = currentTheme === "dark" ? "🌙 Tối" : "☀️ Sáng";
+    }
+
+    function toggleTheme() {
+      playTone(520, 0.06, "sine");
+      applyTheme(currentTheme === "dark" ? "light" : "dark");
+    }
+
+    function applySoundState() {
+      const btn2 = document.getElementById("sfxToggleInSlideBtn");
+      if (btn2) btn2.textContent = soundEnabled ? "🔊 Hiệu ứng phím: Bật" : "🔇 Hiệu ứng phím: Tắt";
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      localStorage.setItem(SOUND_KEY, soundEnabled ? "on" : "off");
+      applySoundState();
+      if (soundEnabled) playTone(660, 0.08, "triangle");
+    }
+
+    function applyLanguage(lang) {
+      currentLang = lang === "en" ? "en" : "vi";
+      localStorage.setItem(LANG_KEY, currentLang);
+      const isEn = currentLang === "en";
+      document.getElementById("langToggleBtn").textContent = isEn ? "🌐 Language: English" : "🌐 Ngôn ngữ: Tiếng Việt";
+      document.getElementById("heroTitleText").textContent = isEn ? "KNOWLEDGE ARENA" : "ĐẤU TRƯỜNG TRI THỨC";
+      document.getElementById("heroSubText").textContent = isEn
+        ? "Clear 20 progressive stages, take the 100-question 15-minute exam, run logic tests, play 1v1 Solo, and inspect formulas & periodic table."
+        : "Chinh phục 20 vòng từ Dễ đến Khó, thi 100 câu trong 15 phút, test tư duy logic, đấu Solo 1v1 và tra cứu công thức / bảng tuần hoàn mọi lúc.";
+      document.getElementById("nameLabelText").textContent = isEn ? "Player name:" : "Tên thí sinh:";
+      document.getElementById("startBtnText").textContent = isEn ? "Start — 20 Stages" : "Start — Vào 20 Vòng";
+    }
+
+    function toggleLanguage() {
+      applyLanguage(currentLang === "vi" ? "en" : "vi");
+    }
+
+    applyTheme(currentTheme);
+    applySoundState();
+    applyLanguage(currentLang);
+    applyWallpaper(currentWp);
 
     // ==================== RIPPLE CLICK EFFECT ====================
     document.addEventListener("pointerdown", (e) => {
@@ -1597,63 +2123,6 @@ app.get("/", (req, res) => {
       target.appendChild(circle);
       setTimeout(() => circle.remove(), 560);
     });
-
-    // ==================== THEME & SOUND ====================
-    function applyTheme(theme) {
-      currentTheme = theme === "light" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", currentTheme);
-      localStorage.setItem(THEME_KEY, currentTheme);
-      document.getElementById("themeToggleBtn").textContent =
-        currentTheme === "dark" ? "🌙 Giao diện: Tối" : "☀️ Giao diện: Sáng";
-    }
-
-    function toggleTheme() {
-      playTone(520, 0.06, "sine");
-      applyTheme(currentTheme === "dark" ? "light" : "dark");
-    }
-
-    function applySoundState() {
-      document.getElementById("soundToggleBtn").textContent =
-        soundEnabled ? "🔊 Âm thanh: Bật" : "🔇 Âm thanh: Tắt";
-    }
-
-    function toggleSound() {
-      soundEnabled = !soundEnabled;
-      localStorage.setItem(SOUND_KEY, soundEnabled ? "on" : "off");
-      applySoundState();
-      if (soundEnabled) playTone(660, 0.08, "triangle");
-    }
-
-    let audioCtx = null;
-    function playTone(freq, duration, type) {
-      if (!soundEnabled) return;
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = type || "sine";
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + duration);
-      } catch (_) {}
-    }
-
-    function playCorrectFx(combo) {
-      const base = 520 + Math.min(combo, 8) * 45;
-      playTone(base, 0.1, "triangle");
-      setTimeout(() => playTone(base * 1.25, 0.14, "triangle"), 70);
-    }
-
-    function playWrongFx() {
-      playTone(210, 0.18, "sawtooth");
-    }
-
-    applyTheme(currentTheme);
-    applySoundState();
 
     // ==================== PROFILE & XP ====================
     function updateProfileUI() {
@@ -1673,6 +2142,65 @@ app.get("/", (req, res) => {
       totalXP += pts;
       localStorage.setItem(XP_KEY, String(totalXP));
       updateProfileUI();
+    }
+
+    // ==================== SLIDES & CHATBOT ====================
+    function openMusicSlide() {
+      renderMusicSlideUI();
+      document.getElementById("musicSlide").classList.remove("hidden");
+    }
+
+    function openSettingsSlide() {
+      renderWallpaperGrid();
+      applyLanguage(currentLang);
+      document.getElementById("settingsSlide").classList.remove("hidden");
+    }
+
+    function closeSlide(id) {
+      document.getElementById(id).classList.add("hidden");
+    }
+
+    function closeSlideByBackdrop(e, id) {
+      if (e.target && e.target.id === id) closeSlide(id);
+    }
+
+    function toggleChatWindow() {
+      const win = document.getElementById("chatWindow");
+      win.classList.toggle("hidden");
+      if (!win.classList.contains("hidden")) {
+        document.getElementById("chatInput").focus();
+      }
+    }
+
+    function appendChatMsg(text, who) {
+      const box = document.getElementById("chatMessages");
+      const div = document.createElement("div");
+      div.className = "chat-msg " + who;
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendChatMessage() {
+      const inp = document.getElementById("chatInput");
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = "";
+      appendChatMsg(text, "user");
+      appendChatMsg("Đang suy nghĩ...", "bot");
+      const pendingNode = document.getElementById("chatMessages").lastElementChild;
+
+      try {
+        const res = await fetch("/api/chatbot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text })
+        });
+        const data = await res.json();
+        pendingNode.textContent = data.reply || "Mình đã ghi nhận câu hỏi của bạn.";
+      } catch (_) {
+        pendingNode.textContent = "Không thể kết nối máy chủ chat lúc này.";
+      }
     }
 
     // ==================== ĐIỀU HƯỚNG & KHÓA PHIÊN ====================
@@ -1985,16 +2513,10 @@ app.get("/", (req, res) => {
       ansEl.disabled = false;
       ansEl.focus();
 
-      const subBtn = document.getElementById("submitBtn");
-      subBtn.disabled = false;
-      subBtn.textContent = "Nộp bài";
-
-      const aiBtn = document.getElementById("aiHintBtn");
-      aiBtn.disabled = false;
-
-      const skipBtn = document.getElementById("skipBtn");
-      skipBtn.disabled = false;
-
+      document.getElementById("submitBtn").disabled = false;
+      document.getElementById("submitBtn").textContent = "Nộp bài";
+      document.getElementById("aiHintBtn").disabled = false;
+      document.getElementById("skipBtn").disabled = false;
       document.getElementById("nextBtn").classList.add("hidden");
       document.getElementById("feedbackCard").classList.add("hidden");
     }
@@ -2032,7 +2554,7 @@ app.get("/", (req, res) => {
       streak = 0;
       wrongCount++;
       answeredCurrent = true;
-      playWrongFx();
+      playTone(210, 0.18, "sawtooth");
       document.getElementById("ansInput").disabled = true;
       document.getElementById("submitBtn").disabled = true;
       document.getElementById("aiHintBtn").disabled = true;
@@ -2067,68 +2589,45 @@ app.get("/", (req, res) => {
       subBtn.textContent = "Đang chấm...";
 
       try {
-        if (mode === "solo") {
-          const res = await fetch("/api/solo/submit", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ matchId, playerId, item: questions[qIdx], userAnswer })
-          });
-          const data = await res.json();
-          if (data.expired) {
-            finishSoloMatch(data.match);
-            return;
-          }
-          answeredCurrent = true;
-          ansEl.disabled = true;
-          document.getElementById("aiHintBtn").disabled = true;
-          document.getElementById("skipBtn").disabled = true;
-          const pts = data.isCorrect ? 10 : 0;
-          score += pts;
-          if (data.isCorrect) {
-            correctCount++;
-            streak++;
-            addXP(pts);
-            playCorrectFx(streak);
-          } else {
-            wrongCount++;
-            streak = 0;
-            playWrongFx();
-          }
+        const endpoint = mode === "solo" ? "/api/solo/submit" : "/api/grade";
+        const bodyPayload = mode === "solo"
+          ? { matchId, playerId, item: questions[qIdx], userAnswer }
+          : { item: questions[qIdx], userAnswer };
 
-          document.getElementById("scoreHeader").textContent = "Điểm: " + score;
-          updateStreakUI();
-          updateSoloScoreboard(data.match);
-          showFeedback(data.isCorrect, pts, data.feedback, data.correctedAnswer);
-          document.getElementById("nextBtn").classList.remove("hidden");
-        } else {
-          const res = await fetch("/api/grade", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ item: questions[qIdx], userAnswer })
-          });
-          const data = await res.json();
-          answeredCurrent = true;
-          ansEl.disabled = true;
-          document.getElementById("aiHintBtn").disabled = true;
-          document.getElementById("skipBtn").disabled = true;
-          const pts = data.isCorrect ? 10 : 0;
-          score += pts;
-          if (data.isCorrect) {
-            correctCount++;
-            streak++;
-            addXP(pts);
-            playCorrectFx(streak);
-          } else {
-            wrongCount++;
-            streak = 0;
-            playWrongFx();
-          }
-
-          document.getElementById("scoreHeader").textContent = "Điểm: " + score;
-          updateStreakUI();
-          showFeedback(data.isCorrect, pts, data.feedback, data.correctedAnswer);
-          document.getElementById("nextBtn").classList.remove("hidden");
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyPayload)
+        });
+        const data = await res.json();
+        if (data.expired) {
+          finishSoloMatch(data.match);
+          return;
         }
+        answeredCurrent = true;
+        ansEl.disabled = true;
+        document.getElementById("aiHintBtn").disabled = true;
+        document.getElementById("skipBtn").disabled = true;
+        const pts = data.isCorrect ? 10 : 0;
+        score += pts;
+        if (data.isCorrect) {
+          correctCount++;
+          streak++;
+          addXP(pts);
+          const base = 520 + Math.min(streak, 8) * 45;
+          playTone(base, 0.1, "triangle");
+          setTimeout(() => playTone(base * 1.25, 0.14, "triangle"), 70);
+        } else {
+          wrongCount++;
+          streak = 0;
+          playTone(210, 0.18, "sawtooth");
+        }
+
+        document.getElementById("scoreHeader").textContent = "Điểm: " + score;
+        updateStreakUI();
+        if (mode === "solo" && data.match) updateSoloScoreboard(data.match);
+        showFeedback(data.isCorrect, pts, data.feedback, data.correctedAnswer);
+        document.getElementById("nextBtn").classList.remove("hidden");
       } catch (e) {
         document.getElementById("playErr").textContent = "Lỗi kết nối khi chấm bài.";
         subBtn.disabled = false;
@@ -2283,14 +2782,6 @@ app.get("/", (req, res) => {
       } catch (_) {
         document.getElementById("lbContainer").textContent = "Không tải được bảng xếp hạng.";
       }
-    }
-
-    function closeLeaderboard() {
-      document.getElementById("lbModal").classList.add("hidden");
-    }
-
-    function handleBackdropClick(e) {
-      if (e.target && e.target.id === "lbModal") closeLeaderboard();
     }
   </script>
 </body>
