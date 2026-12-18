@@ -175,10 +175,8 @@ function gradeItem(item, userAnswer) {
   };
 }
 
-async function askGroqDetailed(system, user) {
-  if (!GROQ_API_KEY || typeof fetch !== "function") {
-    return { text: null, error: "NO_KEY" };
-  }
+async function askGroqHint(question) {
+  if (!GROQ_API_KEY || typeof fetch !== "function") return null;
   try {
     const r = await fetch(GROQ_CHAT_URL, {
       method: "POST",
@@ -188,47 +186,22 @@ async function askGroqDetailed(system, user) {
       },
       body: JSON.stringify({
         model: GROQ_MODEL,
-        temperature: 0.4,
+        temperature: 0.3,
         messages: [
-          { role: "system", content: system },
-          { role: "user", content: user }
+          {
+            role: "system",
+            content: "Bạn là gia sư THCS, gợi ý ngắn gọn, không lộ đáp án."
+          },
+          { role: "user", content: question }
         ]
       })
     });
-    const rawText = await r.text();
-    let j = null;
-    try {
-      j = JSON.parse(rawText);
-    } catch (_) {}
-    if (!r.ok) {
-      const msg = j?.error?.message || rawText.slice(0, 160) || `HTTP ${r.status}`;
-      return { text: null, error: `Groq ${r.status}: ${msg}` };
-    }
-    const text = String(j?.choices?.[0]?.message?.content || "").trim();
-    return { text: text || null, error: null };
-  } catch (err) {
-    return { text: null, error: `Network: ${err.message || err}` };
+    if (!r.ok) return null;
+    const j = await r.json();
+    return String(j?.choices?.[0]?.message?.content || "").trim() || null;
+  } catch (_) {
+    return null;
   }
-}
-
-function localChatFallback(msg) {
-  const low = msg.toLowerCase().trim();
-  if (/^(hi|hello|helo|hey|chao|chào|xin chào)\b/.test(low)) {
-    return "Chào bạn! Mình là trợ lý THCS của NEXUS QUIZ AI. Bạn có thể hỏi công thức Toán/Hóa/Lý, cách chơi 20 vòng, thi 100 câu hoặc Solo 1v1.";
-  }
-  if (low.includes("giúp") || low.includes("làm gì") || low.includes("help")) {
-    return "Mình có thể: (1) Giải thích công thức & BTH, (2) Gợi ý làm bài, (3) Hướng dẫn chỉnh nhạc/giao diện. Để trả lời AI đầy đủ, hãy đặt GROQ_API_KEY trong Render Environment.";
-  }
-  if (low.includes("nhạc") || low.includes("âm lượng")) {
-    return "Bấm 'Nhạc nền' ở góc trên phải để chọn bài, bật/tắt nhạc và kéo thanh âm lượng.";
-  }
-  if (low.includes("hình nền") || low.includes("cài đặt") || low.includes("sáng") || low.includes("tối")) {
-    return "Bấm 'Cài đặt' để đổi Sáng/Tối, ngôn ngữ và chọn 1 trong 10 hình nền.";
-  }
-  if (low.includes("công thức") || low.includes("tuần hoàn") || low.includes("bth")) {
-    return "Bấm 'Công thức & BTH' ở góc trên phải, chọn môn hoặc gõ từ khóa vào ô tìm kiếm.";
-  }
-  return "Hiện chưa có phản hồi từ Groq AI (kiểm tra GROQ_API_KEY trên Render). Bạn vẫn có thể mở 'Công thức & BTH' hoặc làm bài bình thường.";
 }
 
 function sortLB(m) {
@@ -238,11 +211,7 @@ function sortLB(m) {
 }
 
 app.get("/api/health", (req, res) => {
-  res.json({
-    ok: true,
-    hasGroqKey: Boolean(GROQ_API_KEY),
-    model: GROQ_MODEL
-  });
+  res.json({ ok: true, hasGroqKey: Boolean(GROQ_API_KEY), model: GROQ_MODEL });
 });
 
 app.get("/api/leaderboard", (req, res) => {
@@ -301,30 +270,10 @@ app.post("/api/grade", (req, res) => {
 
 app.post("/api/ai/hint", async (req, res) => {
   const q = req.body?.item?.question || "";
-  const ai = await askGroqDetailed(
-    "Bạn là gia sư THCS, gợi ý ngắn gọn, không lộ đáp án.",
-    q
-  );
+  const ai = await askGroqHint(q);
   res.json({
-    hint: ai.text || "Xác định đại lượng đã cho và công thức liên quan trước."
+    hint: ai || "Xác định đại lượng đã cho và công thức liên quan trước."
   });
-});
-
-app.post("/api/chatbot", async (req, res) => {
-  const msg = String(req.body?.message || "").trim();
-  if (!msg) return res.json({ reply: "Bạn hãy nhập câu hỏi." });
-
-  const ai = await askGroqDetailed(
-    "Bạn là trợ lý học tập THCS Việt Nam (Toán, Lý, Hóa, Sinh, Văn, Anh, Tin). Trả lời ngắn gọn, rõ ràng, thân thiện.",
-    msg
-  );
-  if (ai.text) return res.json({ reply: ai.text });
-
-  const fb = localChatFallback(msg);
-  if (ai.error && ai.error !== "NO_KEY") {
-    return res.json({ reply: `[${ai.error}] ${fb}` });
-  }
-  return res.json({ reply: fb });
 });
 
 app.post("/api/solo/matchmake", (req, res) => {
@@ -402,7 +351,7 @@ const CLIENT_HTML = `<!DOCTYPE html>
     .dock-btn { width: 48px; height: 48px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-weight: 800; cursor: pointer; display: grid; place-items: center; }
     .dock-btn.vs { background: linear-gradient(135deg, #f43f5e, #e11d48); border: none; color: #fff; }
     @media (max-width: 900px) { .dock { position: static; transform: none; flex-direction: row; justify-content: center; margin-bottom: 10px; } }
-    .stage { max-width: 900px; margin: 14px auto 76px; padding: 0 18px; }
+    .stage { max-width: 900px; margin: 14px auto 60px; padding: 0 18px; }
     .hero-card { background: var(--panel); border: 1px solid var(--border); border-radius: 28px; padding: 36px 32px 30px; box-shadow: 0 28px 70px rgba(0, 0, 0, 0.42); }
     .badge { display: inline-block; padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #5eead4; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(45, 212, 191, 0.3); }
     .hero-title { margin: 10px 0 0; text-align: center; font-size: clamp(30px, 5vw, 48px); font-weight: 900; }
@@ -442,14 +391,6 @@ const CLIENT_HTML = `<!DOCTYPE html>
     html[data-theme="light"] .f-expr { color: #0f766e; }
     .pt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
     .wp-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
-    .chat-fab { position: fixed; right: 20px; bottom: 20px; z-index: 50; padding: 11px 18px; border-radius: 14px; border: none; background: var(--teal); color: #031620; font-weight: 800; cursor: pointer; }
-    .chat-panel { position: fixed; right: 20px; bottom: 72px; width: 340px; max-width: calc(100vw - 24px); height: 420px; z-index: 70; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; display: flex; flex-direction: column; overflow: hidden; }
-    .chat-body { flex: 1; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-    .bubble { padding: 9px 12px; border-radius: 12px; font-size: 13px; max-width: 85%; white-space: pre-wrap; }
-    .bubble.ai { background: var(--panel-2); align-self: flex-start; }
-    .bubble.me { background: var(--teal); color: #031620; font-weight: 700; align-self: flex-end; }
-    .chat-foot { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--border); }
-    .chat-foot input { flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); }
   </style>
 </head>
 <body>
@@ -470,7 +411,7 @@ const CLIENT_HTML = `<!DOCTYPE html>
 
   <main class="stage">
     <section id="sHome" class="hero-card">
-      <div style="text-align:center"><span class="badge">AI Gia Sư • Công Thức &amp; BTH • 1000+ Câu Hỏi</span></div>
+      <div style="text-align:center"><span class="badge">Công Thức &amp; BTH • 1000+ Câu Hỏi</span></div>
       <h1 class="hero-title">ĐẤU TRƯỜNG TRI THỨC</h1>
       <p class="hero-desc">Chinh phục 20 vòng từ Dễ đến Khó, thi 100 câu trong 15 phút, test tư duy logic, đấu Solo 1v1 và tra cứu công thức / bảng tuần hoàn mọi lúc.</p>
       <div class="profile-box">
@@ -506,7 +447,7 @@ const CLIENT_HTML = `<!DOCTYPE html>
       <textarea id="ans" class="ans-box" rows="3" placeholder="Nhập đáp án..."></textarea>
       <div class="top-actions" style="margin-top:12px">
         <button id="bSubmit" class="btn-sm pri">Nộp bài</button>
-        <button id="bHint" class="btn-sm">Gợi ý AI</button>
+        <button id="bHint" class="btn-sm">Gợi ý</button>
         <button id="bNext" class="btn-sm hidden">Câu tiếp →</button>
       </div>
       <div id="pFb" style="margin-top:12px;font-weight:700"></div>
@@ -547,16 +488,6 @@ const CLIENT_HTML = `<!DOCTYPE html>
     <input id="fSearch" class="f-search" type="text" placeholder="Tìm công thức (vd: pythagore, mol, ôm, vận tốc)..." />
     <div id="fBody"></div>
   </div></div>
-
-  <button id="chatFab" class="chat-fab">💬 Chat AI</button>
-  <div id="chatWin" class="chat-panel hidden">
-    <div class="head-bar" style="padding:10px 12px;border-bottom:1px solid var(--border)">
-      <div><b>Trợ lý AI</b> <small id="aiStatus" style="color:var(--muted)"></small></div>
-      <button id="chatX" class="btn-sm">✕</button>
-    </div>
-    <div id="chatMsgs" class="chat-body"><div class="bubble ai">Xin chào! Bạn cần hỗ trợ gì?</div></div>
-    <div class="chat-foot"><input id="chatInp" placeholder="Nhập câu hỏi..." /><button id="chatSend" class="btn-sm pri">Gửi</button></div>
-  </div>
 
   <script>
     (function () {
@@ -626,10 +557,6 @@ const CLIENT_HTML = `<!DOCTYPE html>
         $("xpFill").style.width = Math.min(100, Math.max(8, done.size * 5)) + "%";
       }
       updateMeta();
-
-      fetch("/api/health").then((r) => r.json()).then((h) => {
-        $("aiStatus").textContent = h.hasGroqKey ? "• Groq ON" : "• Offline/No Key";
-      }).catch(() => {});
 
       const show = (id) => {
         ["sHome", "sLobby", "sPlay"].forEach((s) => $(s).classList.toggle("hidden", s !== id));
@@ -723,7 +650,7 @@ const CLIENT_HTML = `<!DOCTYPE html>
         $("bSubmit").disabled = true; $("bNext").classList.remove("hidden");
       };
       $("bNext").onclick = () => { st.i++; drawQ(); };
-      $("bHint").onclick = async () => { const d = await (await fetch("/api/ai/hint", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: st.qs[st.i] }) })).json(); $("pFb").textContent = "🤖 " + d.hint; };
+      $("bHint").onclick = async () => { const d = await (await fetch("/api/ai/hint", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: st.qs[st.i] }) })).json(); $("pFb").textContent = "💡 " + d.hint; };
       $("bExit").onclick = () => { clearInterval(timer); show("sHome"); };
       $("bExam").onclick = () => startSession("exam", "/api/exam/100", "Thi 100 câu");
       $("bLogic").onclick = () => startSession("logic", "/api/logic/questions", "Test tư duy");
@@ -741,16 +668,6 @@ const CLIENT_HTML = `<!DOCTYPE html>
         if (st.mode === "solo" || st.mode === "logic") await fetch("/api/leaderboard", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: pname(), category: st.mode, score: st.sc }) }).catch(() => {});
         alert("Xong! Điểm: " + st.sc); show("sHome");
       }
-
-      $("chatFab").onclick = () => $("chatWin").classList.toggle("hidden"); $("chatX").onclick = () => $("chatWin").classList.add("hidden");
-      async function sendChat() {
-        const t = $("chatInp").value.trim(); if (!t) return; $("chatInp").value = "";
-        $("chatMsgs").innerHTML += "<div class='bubble me'>" + t.replace(/</g, "&lt;") + "</div>";
-        const d = await (await fetch("/api/chatbot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: t }) })).json();
-        $("chatMsgs").innerHTML += "<div class='bubble ai'>" + String(d.reply || "").replace(/</g, "&lt;") + "</div>";
-        $("chatMsgs").scrollTop = 1e9;
-      }
-      $("chatSend").onclick = sendChat; $("chatInp").onkeydown = (e) => { if (e.key === "Enter") sendChat(); };
     })();
   </script>
 </body>
