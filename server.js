@@ -61,38 +61,94 @@ const SUBJECTS = {
     {
       q: "Từ láy trong câu 'Trăng sáng vằng vặc trên cao' là gì?",
       kw: ["vằng vặc"],
-      ans: "vằng vặc"
+      ans: "vằng vặc",
+      choices: ["vằng vặc", "trăng sáng", "trên cao", "sáng trên"]
     },
     {
       q: "Biện pháp tu từ trong 'Mặt trời xuống biển như hòn lửa'?",
       kw: ["so sánh"],
-      ans: "So sánh"
+      ans: "So sánh",
+      choices: ["So sánh", "Nhân hóa", "Hoán dụ", "Điệp ngữ"]
     }
   ],
   "Tiếng Anh": [
-    { q: "Chia động từ: 'She usually (go) to school.'", kw: ["goes"], ans: "goes" },
-    { q: "Trái nghĩa với 'expensive' là gì?", kw: ["cheap"], ans: "cheap" }
+    {
+      q: "Chia động từ: 'She usually (go) to school.'",
+      kw: ["goes"],
+      ans: "goes",
+      choices: ["goes", "go", "going", "went"]
+    },
+    {
+      q: "Trái nghĩa với 'expensive' là gì?",
+      kw: ["cheap"],
+      ans: "cheap",
+      choices: ["cheap", "costly", "heavy", "high"]
+    }
   ],
   KHTN: [
-    { q: "Công thức hóa học của nước là gì?", kw: ["h2o"], ans: "H2O" },
-    { q: "Đơn vị cường độ dòng điện là gì?", kw: ["ampe"], ans: "Ampe (A)" }
+    {
+      q: "Công thức hóa học của nước là gì?",
+      kw: ["h2o"],
+      ans: "H2O",
+      choices: ["H2O", "CO2", "NaCl", "O2"]
+    },
+    {
+      q: "Đơn vị cường độ dòng điện là gì?",
+      kw: ["ampe"],
+      ans: "Ampe (A)",
+      choices: ["Ampe (A)", "Vôn (V)", "Ôm (Ω)", "Oát (W)"]
+    }
   ],
-  "Lịch sử": [{ q: "Khởi nghĩa Hai Bà Trưng năm nào?", kw: ["40"], ans: "40" }],
-  "Địa lý": [{ q: "Châu lục lớn nhất thế giới?", kw: ["châu á"], ans: "Châu Á" }],
+  "Lịch sử": [
+    {
+      q: "Khởi nghĩa Hai Bà Trưng năm nào?",
+      kw: ["40"],
+      ans: "40",
+      choices: ["40", "938", "1010", "1945"]
+    }
+  ],
+  "Địa lý": [
+    {
+      q: "Châu lục lớn nhất thế giới?",
+      kw: ["châu á"],
+      ans: "Châu Á",
+      choices: ["Châu Á", "Châu Âu", "Châu Phi", "Châu Mỹ"]
+    }
+  ],
   GDCD: [
     {
       q: "Sống tự lập là gì?",
       kw: ["tự làm", "không ỷ lại"],
-      ans: "Tự lo liệu, không ỷ lại"
+      ans: "Tự lo liệu, không ỷ lại",
+      choices: [
+        "Tự lo liệu, không ỷ lại",
+        "Trông chờ người khác",
+        "Né tránh trách nhiệm",
+        "Làm theo số đông"
+      ]
     }
   ],
   "Tin học": [
-    { q: "Phím tắt sao chép?", kw: ["ctrl + c", "ctrl+c"], ans: "Ctrl + C" }
+    {
+      q: "Phím tắt sao chép?",
+      kw: ["ctrl + c", "ctrl+c"],
+      ans: "Ctrl + C",
+      choices: ["Ctrl + C", "Ctrl + V", "Ctrl + X", "Ctrl + Z"]
+    }
   ],
   "Công nghệ": [
-    { q: "Kim loại dẫn điện phổ biến?", kw: ["đồng", "nhôm"], ans: "Đồng, nhôm" }
+    {
+      q: "Kim loại dẫn điện phổ biến?",
+      kw: ["đồng", "nhôm"],
+      ans: "Đồng, nhôm",
+      choices: ["Đồng, nhôm", "Thủy tinh", "Cao su", "Gỗ khô"]
+    }
   ]
 };
+
+function shuffle(arr) {
+  return [...arr].sort(() => Math.random() - 0.5);
+}
 
 const BANK_1000 = Array.from({ length: 1000 }, (_, idx) => {
   const id = idx + 1;
@@ -101,11 +157,15 @@ const BANK_1000 = Array.from({ length: 1000 }, (_, idx) => {
     const a = 2 + (id % 4);
     const x = (id % 9) + 1;
     const b = (id % 7) + 1;
+    const distractors = shuffle([x + 1, x - 1 || x + 2, x + 3]).slice(0, 3);
+    const choices = shuffle([String(x), ...distractors.map(String)]);
     return {
       id,
       subject: "Toán",
       tier,
       type: "math",
+      format: id % 8 === 0 ? "mcq" : "text",
+      choices,
       question: `[Toán • Vòng ${tier}] Tìm x: ${a}x + ${b} = ${a * x + b}`,
       answerValue: x,
       answerDisplay: String(x)
@@ -119,6 +179,8 @@ const BANK_1000 = Array.from({ length: 1000 }, (_, idx) => {
     subject: sub,
     tier,
     type: "text",
+    format: id % 2 === 0 ? "mcq" : "text",
+    choices: shuffle(item.choices),
     question: `[${sub} • Vòng ${tier}] ${item.q} (#${id})`,
     keywords: item.kw,
     answerDisplay: item.ans
@@ -134,10 +196,13 @@ const LOGIC_BANK = Array.from({ length: 40 }, (_, i) => {
   const step = 2 + (i % 5);
   const n1 = 2 + (i % 10);
   const ans = n1 + step * 4;
+  const choices = shuffle([String(ans), String(ans + step), String(ans - 1), String(ans + 2)]);
   return {
     id: i + 1,
     subject: "Test tư duy",
     type: "math",
+    format: i % 2 === 0 ? "mcq" : "text",
+    choices,
     question: `[Tư duy #${i + 1}] ${n1}, ${n1 + step}, ${n1 + step * 2}, ${n1 + step * 3}, ?`,
     answerValue: ans,
     answerDisplay: String(ans)
@@ -153,6 +218,15 @@ function gradeItem(item, userAnswer) {
       feedback: "Chưa nhập đáp án.",
       correctedAnswer: item.answerDisplay
     };
+  if (item.format === "mcq") {
+    const ok = raw.toLowerCase() === String(item.answerDisplay || "").toLowerCase();
+    return {
+      score: ok ? 10 : 0,
+      isCorrect: ok,
+      feedback: ok ? "Chính xác!" : "Chưa đúng lựa chọn.",
+      correctedAnswer: item.answerDisplay
+    };
+  }
   if (item.type === "math") {
     const val = Number(raw.replace(",", ".").replace(/[^\d.\-/+]/g, ""));
     const ok = !Number.isNaN(val) && Math.abs(val - item.answerValue) < 0.01;
@@ -251,15 +325,18 @@ app.get("/api/campaign/:round", (req, res) => {
 });
 
 app.get("/api/exam/100", (req, res) => {
-  res.json({
-    durationSec: 900,
-    questions: [...BANK_1000].sort(() => Math.random() - 0.5).slice(0, 100)
-  });
+  const mixed = shuffle(BANK_1000)
+    .slice(0, 100)
+    .map((q, idx) => ({
+      ...q,
+      format: idx % 2 === 0 ? "mcq" : "text"
+    }));
+  res.json({ durationSec: 900, questions: mixed });
 });
 
 app.get("/api/logic/questions", (req, res) => {
   res.json({
-    questions: [...LOGIC_BANK].sort(() => Math.random() - 0.5).slice(0, 15)
+    questions: shuffle(LOGIC_BANK).slice(0, 15)
   });
 });
 
@@ -283,6 +360,9 @@ app.post("/api/solo/matchmake", (req, res) => {
       .slice(0, 24) || "Người chơi";
   const playerId = crypto.randomUUID();
   const matchId = crypto.randomUUID();
+  const mcqQs = shuffle(BANK_1000)
+    .slice(0, 30)
+    .map((q) => ({ ...q, format: "mcq" }));
   const match = {
     matchId,
     startedAt: Date.now(),
@@ -291,7 +371,7 @@ app.post("/api/solo/matchmake", (req, res) => {
       [playerId]: { name, score: 0 },
       bot: { name: "Bot THCS", score: 0 }
     },
-    questions: [...BANK_1000].sort(() => Math.random() - 0.5).slice(0, 30)
+    questions: mcqQs
   };
   SOLO_MATCHES.set(matchId, match);
   res.json({ matchId, playerId, match });
@@ -303,7 +383,7 @@ app.post("/api/solo/submit", (req, res) => {
   if (!match || !item) return res.status(400).json({ error: "Trận không tồn tại" });
   const elapsed = Math.floor((Date.now() - match.startedAt) / 1000);
   const remainingSec = Math.max(0, match.durationSec - elapsed);
-  const graded = gradeItem(item, userAnswer);
+  const graded = gradeItem({ ...item, format: "mcq" }, userAnswer);
   if (match.players[playerId]) match.players[playerId].score += graded.score;
   match.players.bot.score = Math.min(90, Math.floor(elapsed / 7) * 10);
   res.json({ ...graded, remainingSec, expired: remainingSec <= 0, match });
@@ -377,6 +457,10 @@ const CLIENT_HTML = `<!DOCTYPE html>
     .round-btn.cur { background: var(--gold); color: #111827; border: none; }
     .round-btn.done { background: var(--teal); color: #03151e; border: none; }
     .q-box { margin-top: 14px; padding: 18px; border-radius: 18px; background: var(--panel-2); border: 1px solid var(--border); font-size: 18px; font-weight: 700; }
+    .mcq-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px; }
+    @media (max-width: 640px) { .mcq-grid { grid-template-columns: 1fr; } }
+    .mcq-btn { padding: 13px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-weight: 700; text-align: left; cursor: pointer; }
+    .mcq-btn.picked { border-color: var(--teal); background: rgba(16, 185, 129, 0.2); }
     textarea.ans-box { width: 100%; margin-top: 12px; padding: 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); }
     .btn-sm { padding: 9px 15px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-weight: 700; cursor: pointer; }
     .btn-sm.pri { background: linear-gradient(135deg, var(--teal), var(--cyan)); color: #031620; border: none; }
@@ -413,7 +497,7 @@ const CLIENT_HTML = `<!DOCTYPE html>
     <section id="sHome" class="hero-card">
       <div style="text-align:center"><span class="badge">Công Thức &amp; BTH • 1000+ Câu Hỏi</span></div>
       <h1 class="hero-title">ĐẤU TRƯỜNG TRI THỨC</h1>
-      <p class="hero-desc">Chinh phục 20 vòng từ Dễ đến Khó, thi 100 câu trong 15 phút, test tư duy logic, đấu Solo 1v1 và tra cứu công thức / bảng tuần hoàn mọi lúc.</p>
+      <p class="hero-desc">Chinh phục 20 vòng từ Dễ đến Khó, thi 100 câu 15 phút (trắc nghiệm + tự luận), đấu Solo 1v1 trắc nghiệm 90 giây và tra cứu công thức / bảng tuần hoàn.</p>
       <div class="profile-box">
         <div class="profile-row">
           <label for="pName">Tên thí sinh:</label>
@@ -427,9 +511,9 @@ const CLIENT_HTML = `<!DOCTYPE html>
       </div>
       <div class="cta-wrap"><button id="bStart20" class="cta-btn">▶ Start — Vào 20 Vòng</button></div>
       <div class="mode-grid">
-        <button id="bExam" class="mode-tile"><div class="mode-head"><span>📝 Thi 100 Câu</span><span style="color:#5eead4">15:00</span></div><div class="mode-sub">100 câu ngẫu nhiên, đếm ngược 15 phút.</div></button>
+        <button id="bExam" class="mode-tile"><div class="mode-head"><span>📝 Thi 100 Câu</span><span style="color:#5eead4">15:00</span></div><div class="mode-sub">Trắc nghiệm + tự luận xen kẽ, 15 phút.</div></button>
         <button id="bLogic" class="mode-tile"><div class="mode-head"><span>🧠 test tư duy</span><span style="color:#38bdf8">IQ &amp; Logic</span></div><div class="mode-sub">Quy luật dãy số &amp; ghi BXH tư duy.</div></button>
-        <button id="bSoloCard" class="mode-tile"><div class="mode-head"><span>⚔️ Solo 1v1</span><span style="color:#fb7185">01:30</span></div><div class="mode-sub">Ghép trận 1 phút 30 giây, đua điểm.</div></button>
+        <button id="bSoloCard" class="mode-tile"><div class="mode-head"><span>⚔️ Solo 1v1</span><span style="color:#fb7185">01:30</span></div><div class="mode-sub">100% trắc nghiệm 90 giây, đua điểm.</div></button>
       </div>
     </section>
 
@@ -444,6 +528,7 @@ const CLIENT_HTML = `<!DOCTYPE html>
         <div class="top-actions"><span id="pTimer" class="pill-btn hidden">01:30</span><span id="pScore" class="pill-btn">Điểm: 0</span><button id="bExit" class="btn-sm">Thoát</button></div>
       </div>
       <div id="pQ" class="q-box"></div>
+      <div id="mcqBox" class="mcq-grid hidden"></div>
       <textarea id="ans" class="ans-box" rows="3" placeholder="Nhập đáp án..."></textarea>
       <div class="top-actions" style="margin-top:12px">
         <button id="bSubmit" class="btn-sm pri">Nộp bài</button>
@@ -549,7 +634,7 @@ const CLIENT_HTML = `<!DOCTYPE html>
 
       let done = new Set(JSON.parse(localStorage.getItem("done_r") || "[]"));
       let sfx = true, bgm = false, ti = 0, ni = 0, vol = 40, timer = null, actx = null;
-      let st = { mode: "", r: 1, qs: [], i: 0, sc: 0, mid: null, pid: null, sec: 0, ansDone: false };
+      let st = { mode: "", r: 1, qs: [], i: 0, sc: 0, mid: null, pid: null, sec: 0, ansDone: false, pickedChoice: "" };
       let lb = { solo: [], logic: [] }, lbt = "solo", curTab = "math";
 
       function updateMeta() {
@@ -635,15 +720,47 @@ const CLIENT_HTML = `<!DOCTYPE html>
 
       async function startSession(mode, url, title, r) {
         clearInterval(timer); const d = await (await fetch(url)).json();
-        st = { mode, r: r || 1, qs: d.questions || [], i: 0, sc: 0, mid: null, pid: null, sec: d.durationSec || 0, ansDone: false };
+        st = { mode, r: r || 1, qs: d.questions || [], i: 0, sc: 0, mid: null, pid: null, sec: d.durationSec || 0, ansDone: false, pickedChoice: "" };
         $("pTitle").textContent = title + " • " + pname(); $("pTimer").classList.toggle("hidden", !st.sec); show("sPlay"); drawQ();
         if (st.sec) timer = setInterval(() => { st.sec--; $("pTimer").textContent = String(Math.floor(st.sec / 60)).padStart(2, "0") + ":" + String(st.sec % 60).padStart(2, "0"); if (st.sec <= 0) endSession(); }, 1000);
       }
-      function drawQ() { const q = st.qs[st.i]; if (!q) return endSession(); st.ansDone = false; $("pScore").textContent = "Điểm: " + st.sc; $("pQ").textContent = (st.i + 1) + "/" + st.qs.length + ": " + q.question; $("ans").value = ""; $("pFb").textContent = ""; $("bSubmit").disabled = false; $("bNext").classList.add("hidden"); }
+      function drawQ() {
+        const q = st.qs[st.i];
+        if (!q) return endSession();
+        st.ansDone = false;
+        st.pickedChoice = "";
+        $("pScore").textContent = "Điểm: " + st.sc;
+        const isMcq = st.mode === "solo" || q.format === "mcq";
+        $("pQ").textContent = (st.i + 1) + "/" + st.qs.length + " [" + (isMcq ? "Trắc nghiệm" : "Tự luận") + "]: " + q.question;
+        $("ans").value = "";
+        $("pFb").textContent = "";
+        $("bSubmit").disabled = false;
+        $("bNext").classList.add("hidden");
+        if (isMcq && Array.isArray(q.choices) && q.choices.length) {
+          $("mcqBox").classList.remove("hidden");
+          $("ans").classList.add("hidden");
+          const labels = ["A", "B", "C", "D"];
+          $("mcqBox").innerHTML = q.choices.map((c, idx) => "<button type='button' class='mcq-btn' data-c='" + c.replace(/'/g, "&#39;") + "'>" + (labels[idx] || "") + ". " + c + "</button>").join("");
+          $("mcqBox").querySelectorAll(".mcq-btn").forEach((btn) => {
+            btn.onclick = () => {
+              if (st.ansDone) return;
+              $("mcqBox").querySelectorAll(".mcq-btn").forEach((x) => x.classList.remove("picked"));
+              btn.classList.add("picked");
+              st.pickedChoice = btn.dataset.c;
+            };
+          });
+        } else {
+          $("mcqBox").classList.add("hidden");
+          $("ans").classList.remove("hidden");
+        }
+      }
       $("bSubmit").onclick = async () => {
-        if (st.ansDone) return; const q = st.qs[st.i];
+        if (st.ansDone) return;
+        const q = st.qs[st.i];
+        const isMcq = st.mode === "solo" || q.format === "mcq";
+        const answer = isMcq ? st.pickedChoice : $("ans").value;
         const url = st.mode === "solo" ? "/api/solo/submit" : "/api/grade";
-        const body = st.mode === "solo" ? { matchId: st.mid, playerId: st.pid, item: q, userAnswer: $("ans").value } : { item: q, userAnswer: $("ans").value };
+        const body = st.mode === "solo" ? { matchId: st.mid, playerId: st.pid, item: q, userAnswer: answer } : { item: q, userAnswer: answer };
         const d = await (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
         st.ansDone = true; st.sc += d.score || 0; beep(d.isCorrect ? 660 : 220, 0.12);
         $("pScore").textContent = "Điểm: " + st.sc; $("pFb").textContent = (d.isCorrect ? "✅ " : "❌ ") + d.feedback + " | Đáp án: " + d.correctedAnswer;
@@ -657,7 +774,7 @@ const CLIENT_HTML = `<!DOCTYPE html>
       const joinSolo = async () => {
         clearInterval(timer);
         const d = await (await fetch("/api/solo/matchmake", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: pname() }) })).json();
-        st = { mode: "solo", r: 1, qs: d.match.questions, i: 0, sc: 0, mid: d.matchId, pid: d.playerId, sec: 90, ansDone: false };
+        st = { mode: "solo", r: 1, qs: d.match.questions, i: 0, sc: 0, mid: d.matchId, pid: d.playerId, sec: 90, ansDone: false, pickedChoice: "" };
         $("pTitle").textContent = "Solo 1v1 • " + pname(); $("pTimer").classList.remove("hidden"); show("sPlay"); drawQ();
         timer = setInterval(() => { st.sec--; $("pTimer").textContent = "00:" + String(Math.max(0, st.sec)).padStart(2, "0"); if (st.sec <= 0) endSession(); }, 1000);
       };
